@@ -130,7 +130,7 @@ int main() {
     double st = maxStep(s.outL, a);
     CHECK(st < 0.06, "biggest step in the loop %.4f (seam click?)", st);
     // reverse in hold keeps sounding
-    shift(s, 0, 0);
+    shift(s, 0, 1);
     a = s.outL.size(); s.run(1.0);
     CHECK(Sim::toneAmp(s.outL, a, s.at(0.8), 441) > 0.15, "reverse hold sounds");
     hold(s, 0);
@@ -207,7 +207,7 @@ int main() {
     }
     CHECK(onGrid && moved, "random start lands on the grid (moved=%d)", moved);
     // auto-random: every cycle is still exactly one loop long
-    shift(s, 0, 1);
+    shift(s, 0, 10);
     CHECK(s.status(0).find("rnd-auto") != std::string::npos, "auto: %s", s.status(0).c_str());
     s.run(1.0);
     a = s.outL.size(); s.run(4.0);
@@ -218,7 +218,7 @@ int main() {
   {
     Sim s; faders(s, 1.0f, 0.5f, kFeed1);
     s.input = [](int side, double t) { return side == 0 ? (float)(0.3 * std::sin(2 * M_PI * 441 * t)) : 0.f; };
-    shift(s, 0, 0);
+    shift(s, 0, 1);
     CHECK(s.status(0).find("rev") != std::string::npos, "rev: %s", s.status(0).c_str());
     size_t a = s.outL.size(); s.run(3.0);
     CHECK(Sim::toneAmp(s.outL, a + s.at(2), s.at(0.8), 441) > 0.1, "reverse delay sounds");
@@ -342,11 +342,11 @@ int main() {
     b.tapKey(0, 10);
     CHECK(b.status(0).find("shuf") == std::string::npos, "ORDER puts the slices back");
     // reverse + RND in Euclid still run cleanly
-    b.tapKey(0, 4); shift(b, 0, 0); shift(b, 0, 1); b.run(0.3);
+    b.tapKey(0, 4); shift(b, 0, 1); shift(b, 0, 10); b.run(0.3);
     a = b.outL.size(); b.run(3.2);
     bool finite = true; for (size_t i = a; i < b.outL.size(); i++) if (!std::isfinite(b.outL[i])) finite = false;
     CHECK(finite && Sim::rms(b.outL, a, b.outL.size()) > 0.02, "rev + RND-AUTO in Euclid");
-    shift(b, 0, 0); shift(b, 0, 1);
+    shift(b, 0, 1); shift(b, 0, 10);
     // tap Mode: release that side to record, tap again: the new loop is chopped
     b.input = sine;
     b.tapMode(0); b.run(0.3);
@@ -373,7 +373,7 @@ int main() {
     s.tapKey(0, 3); s.tapKey(1, 3); s.run(4.0); holdBoth(s); s.input = [](int, double) { return 0.f; };
     for (int i = 0; i < 3; i++) shift(s, 0, 5);      // left: GRID> x3
     for (int i = 0; i < 4; i++) shift(s, 1, 7);      // right: SLOWER x4
-    shift(s, 1, 1);                                   // right: RND-AUTO on
+    shift(s, 1, 10);                                   // right: RND-AUTO on
     s.run(3.0);
     shift(s, 0, 6); s.run(0.2);
     CHECK(s.status(0).find("start +") == std::string::npos && s.status(1).find("%") == std::string::npos && s.status(1).find("rnd-auto") == std::string::npos,
@@ -429,7 +429,7 @@ int main() {
       auto rnd = [&](int n) { rng = rng * 1103515245u + 12345u; return (int)((rng >> 16) % n); };
       for (int i = 0; i < 120; i++) {
         int r = rnd(8);
-        if (r < 3) { int keys[] = {0, 1, 4, 5, 6, 7, 8, 9}; shift(s, 0, keys[rnd(8)]); }
+        if (r < 3) { int keys[] = {1, 10, 4, 5, 6, 7, 8, 9}; shift(s, 0, keys[rnd(8)]); }
         else if (r < 5) s.tapKey(0, rnd(12));
         else if (r < 6) s.panel.oct[0] = rnd(3) - 1;
         else if (r < 7) shift(s, 0, 6);
@@ -465,9 +465,9 @@ int main() {
         int r = rnd(10), sd = pass == 0 ? 0 : rnd(2);
         if (r < 4) shift(s, sd, rnd(2) ? 4 : 5);              // <GRID / GRID>, many in a row
         else if (r < 5) shift(s, sd, 9);                       // RND (one jump)
-        else if (r < 6) shift(s, sd, 1);                       // RND-AUTO on/off
+        else if (r < 6) shift(s, sd, 10);                       // RND-AUTO on/off
         else if (r < 7) shift(s, sd, 6);                       // SYNC
-        else if (r < 8) shift(s, sd, 0);                       // REV
+        else if (r < 8) shift(s, sd, 1);                       // REV
         else s.panel.oct[sd] = rnd(3) - 1;                     // transpose
         s.run(0.05 + rnd(60) / 100.0);
       }
@@ -491,7 +491,7 @@ int main() {
       double f = zc / 2.0 / (800 / 44100.0); return (int)std::lround((f - 300) / 100);
     };
     size_t a = s.outL.size();
-    shift(s, 0, 1);                      // RND-AUTO on
+    shift(s, 0, 10);                      // RND-AUTO on
     CHECK(s.status(0).find("rnd-auto") != std::string::npos, "RND-AUTO on: %s", s.status(0).c_str());
     s.run(4.0);
     // the steps should go up by one every 1/8 beat inside a cycle, and starts should vary between cycles
@@ -505,7 +505,7 @@ int main() {
     }
     int distinct = 0; for (int i = 0; i < nStarts; i++) { bool seen = false; for (int j = 0; j < i; j++) if (starts[j] == starts[i]) seen = true; if (!seen) distinct++; }
     CHECK(breaks >= 6 && distinct >= 3, "RND-AUTO picks a new start every cycle (%d jumps, %d different starts in 4 s)", breaks, distinct);
-    shift(s, 0, 1);
+    shift(s, 0, 10);
     CHECK(s.status(0).find("rnd-auto") == std::string::npos, "RND-AUTO off: %s", s.status(0).c_str());
     // RND (Mode + A): one jump to a new start, at once; after that the loop plays straight
     s.run(0.5);
@@ -567,6 +567,59 @@ int main() {
     s.tapMode(1); s.run(0.3);
     CHECK(s.status(1).rfind("delay", 0) == 0, "a real tap still releases Hold: %s", s.status(1).c_str());
   }
+  // ---- the 1 s both-Modes Euclid gesture survives a staggered press and a contact dropout
+  {
+    Sim s; s.input = [](int, double t) { return (float)(0.3 * std::sin(2 * M_PI * 220 * t)); }; s.run(3.0);
+    int ok = 0;
+    for (int rep = 0; rep < 4; rep++) {
+      s.panel.mode[0] = true; s.run(0.2); s.panel.mode[1] = true;
+      for (int i = 0; i < 12; i++) { s.run(0.1); if (i == 4) { s.panel.mode[1] = false; s.run(0.01); s.panel.mode[1] = true; } }
+      s.panel.mode[0] = s.panel.mode[1] = false; s.run(0.5);
+      if ((s.global().rfind("EUCLID", 0) == 0) == (rep % 2 == 0)) ok++;
+    }
+    CHECK(ok == 4, "Euclid on/off works 4 times out of 4 with a 10 ms dropout in each hold (%d)", ok);
+  }
+  // ---- PLAY (Mode + C): stop mutes that side; start plays the loop from the top, at once
+  {
+    Sim s; faders(s, 1.0f, 0.f, kFeed1);
+    s.input = [](int, double t) { double ph = std::fmod(t, 1.6); return ph < 0.05 ? (float)(0.5 * std::sin(2 * M_PI * 660 * t)) : 0.f; };
+    s.tapKey(0, 3); s.tapKey(1, 3); s.run(3.25); holdBoth(s); s.input = [](int, double) { return 0.f; };
+    s.run(1.0);
+    shift(s, 0, 0); s.run(0.1);
+    size_t a = s.outL.size(); s.run(2.0);
+    CHECK(Sim::rms(s.outL, a, s.outL.size()) < 0.001 && Sim::rms(s.outR, a, s.outR.size()) > 0.01,
+          "STOP mutes only that side: %s", s.status(0).c_str());
+    CHECK(s.status(0).rfind("STOPPED", 0) == 0 && s.status(1).rfind("STOPPED", 0) != 0, "status shows STOPPED: %s", s.status(0).c_str());
+    // start plays from the top: the first burst comes the same time after START, whenever you press it
+    auto startAndTime = [&]() {
+      s.panel.mode[0] = true; s.run(0.02); s.panel.key[0][0] = true; s.run(0.03); s.panel.key[0][0] = false;
+      size_t b0 = s.outL.size();
+      s.run(0.03); s.panel.mode[0] = false; s.run(1.7);
+      long on = firstAbove(s.outL, b0, 0.2f);
+      return on < 0 ? 1e9 : (on - (long)b0) * 1000.0 / 44100;
+    };
+    double t1 = startAndTime();
+    CHECK(s.status(0).rfind("HOLD", 0) == 0, "START plays again: %s", s.status(0).c_str());
+    shift(s, 0, 0); s.run(0.77);
+    double t2 = startAndTime();
+    CHECK(t1 < 1700 && std::fabs(t1 - t2) < 3.0, "START always plays from the top of the loop (%.0f / %.0f ms to the burst)", t1, t2);
+  }
+  // ---- Euclid is easy to see: LEDs yellow on hits, off on rests; sampling in Euclid records clean
+  {
+    Sim s; faders(s, 1.0f, kFb100, kFeed1);
+    s.input = [](int, double t) { return (float)(0.3 * std::sin(2 * M_PI * 220 * t)); }; s.run(3.0);
+    longBoth(s); s.run(0.8);
+    int yellow = 0, off = 0, other = 0;
+    for (int i = 0; i < 400; i++) { s.run(0.005); int c = s.leds.color[0]; if (c == w2::LED_YELLOW) yellow++; else if (c == w2::LED_RED) off++; else other++; }
+    CHECK(yellow > 150 && off > 60 && other == 0, "Euclid LEDs: yellow on hits, off on rests (%d / %d / %d)", yellow, off, other);
+    // release the left side to sample something new: the old sound must not leak into it
+    s.tapMode(0); s.run(0.3);
+    s.input = [](int, double t) { return (float)(0.3 * std::sin(2 * M_PI * 330 * t)); }; s.run(2.0);
+    s.tapMode(0); s.run(0.3); s.input = [](int, double) { return 0.f; }; s.tapKey(0, 7); s.run(0.3);
+    size_t a = s.outL.size(); s.run(1.6);
+    double old = Sim::toneAmp(s.outL, a, s.at(1.6), 220), fresh = Sim::toneAmp(s.outL, a, s.at(1.6), 330);
+    CHECK(fresh > 0.1 && old < 0.02, "a new sample in Euclid mode has only the new sound (330 Hz %.2f, old 220 Hz %.3f)", fresh, old);
+  }
   // ---- GRID works at once, right after Hold, in both directions; bouncy keys act once
   {
     auto beeps = [](int, double t) { double ph = std::fmod(t, 0.4); return ph < 0.05 ? (float)(0.4 * std::sin(2 * M_PI * 660 * t)) : 0.f; };
@@ -595,8 +648,8 @@ int main() {
     CHECK(std::fabs(d3 - 200.0) < 4.0, "4 x GRID> = 4/8 beat, even past the newest audio (%.1f ms)", d3);
     // a bouncing contact: 3 quick make/break cycles inside 10 ms = one REV toggle
     s.panel.mode[0] = true; s.run(0.03);
-    for (int i = 0; i < 3; i++) { s.panel.key[0][0] = true; s.run(64.0 / 44100 * 2); s.panel.key[0][0] = false; s.run(64.0 / 44100); }
-    s.panel.key[0][0] = true; s.run(0.05); s.panel.key[0][0] = false; s.run(0.03); s.panel.mode[0] = false; s.run(0.05);
+    for (int i = 0; i < 3; i++) { s.panel.key[0][1] = true; s.run(64.0 / 44100 * 2); s.panel.key[0][1] = false; s.run(64.0 / 44100); }
+    s.panel.key[0][1] = true; s.run(0.05); s.panel.key[0][1] = false; s.run(0.03); s.panel.mode[0] = false; s.run(0.05);
     CHECK(s.status(0).find("rev") != std::string::npos, "a bouncy key press toggles REV exactly once: %s", s.status(0).c_str());
   }
   // ---- octave switch transposes: held loop and delay echoes, -12 / 0 / +12
@@ -644,7 +697,7 @@ int main() {
   for (int q : {0, 1, 3, 4}) {
     Sim s; faders(s, 1.0f, kFb100, kFeed1);
     s.panel.mode[0] = s.panel.mode[1] = true; s.run(0.05); s.tapKey(0, q); s.panel.mode[0] = s.panel.mode[1] = false; s.run(0.1);
-    s.tapKey(0, 3); s.run(2.0); shift(s, 0, 0); s.run(0.5);          // 4 beats = 1.6 s, REV
+    s.tapKey(0, 3); s.run(2.0); shift(s, 0, 1); s.run(0.5);          // 4 beats = 1.6 s, REV
     CHECK(s.app.debugOverdub(0), "quality %d: reverse delay is a tape loop that records in place", q);
     double t0 = s.t;
     s.input = [t0](int, double t) { double u = t - t0; return u < 0.04 ? (float)(0.5 * std::sin(2 * M_PI * 660 * t)) : 0.f; };
@@ -679,7 +732,7 @@ int main() {
     s.run(3.0); holdBoth(s); s.run(4.0);
     for (int i = 0; i < 3; i++) shift(s, 1, 7);
     s.run(8.0);
-    shift(s, 0, 1); s.run(6.0);
+    shift(s, 0, 10); s.run(6.0);
     s.panel.mode[0] = s.panel.mode[1] = true; s.run(0.02); s.panel.mode[0] = s.panel.mode[1] = false;
     s.run(4.0);
     Sim::writeWav("tests/out/dld_demo.wav", s.outL, s.outR);

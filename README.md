@@ -54,14 +54,15 @@ Hold a side's **Mode** and press a key in that side's rows:
 
 | key | name | what it does |
 |---|---|---|
-| C | REV | reverse. Not held: the last *time* plays backwards as a tape loop and **keeps recording**, so what you play is overdubbed onto it every pass |
-| C# | RND-AUTO | on/off: a new random start (on the 1/8-beat grid) every loop cycle |
+| C | PLAY | start / stop this side. Stop: it goes silent (LED off). Start: the loop plays from the top, at once |
+| C# | REV | reverse. Not held: the last *time* plays backwards as a tape loop and **keeps recording**, so what you play is overdubbed onto it every pass |
 | D | PING | tap twice to set the tempo (shared by both sides) |
 | D# | CLEAR | erase this side's memory; a held loop stays held but goes silent |
 | E / F | <GRID / GRID> | move the held loop's start point 1/8 beat earlier / later, at once. It wraps inside the loop, so it never plays a gap |
 | F# | SYNC L+R | reset both loops: they line up and start together; grid offsets, phasing and RND-AUTO go back to 0 |
 | G / G# | SLOWER / FASTER | phasing: this loop 0.5 % longer / shorter per press (hold to keep turning, up to ±12 %) |
 | A | RND | jump at once to a new random start point, on the grid |
+| A# | RND-AUTO | on/off: a new random start (on the 1/8-beat grid) every loop cycle |
 | B | MONO L+R | both sides record the same (L+R) input |
 
 **Overdub while reversed or transposed:** when a side is *not* held and REV is on or the octave
@@ -80,7 +81,7 @@ once per *time*. Uses no extra memory and works in every quality.
 | D# | 22 kHz 4-bit ADPCM | 5.3 s |
 | E | 11 kHz 4-bit ADPCM | 10.5 s |
 
-**LEDs:** white = delay, yellow = reverse, purple = Hold, short flash on every repeat;
+**LEDs:** white = delay, yellow = reverse, purple = Hold, off (red) = stopped, short flash on every repeat;
 while Mode is held they blink the tempo.
 
 ### Euclid mode
@@ -99,6 +100,8 @@ played by an 8-step Euclidean rhythm. The plain keys change meaning:
 Mode + keys still work (REV plays slices backwards, RND-AUTO picks a random slice per hit,
 phasing drifts the two rhythms apart). Tap a Mode to record new material, tap again to chop it.
 Hold both 1 s again to leave.
+
+**You can see Euclid mode on the LEDs:** they flicker yellow when it turns on or off, then light **yellow on every hit and go off on rests**, so you see the rhythm. A side you released to sample something new blinks white fast; it records clean (no old echoes mixed in), and tapping Mode again chops it.
 
 ### Recipe: Reich phasing
 

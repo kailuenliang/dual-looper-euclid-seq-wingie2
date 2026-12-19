@@ -91,7 +91,7 @@ def panel():
     return svg(W, H, '\n'.join(b), 'Wingie2 front panel with every control labelled')
 
 # ---------------------------------------------------------------- key maps
-SHIFT = ['REV', 'RND-AUTO', 'PING', 'CLEAR', '<GRID', 'GRID>', 'SYNC', 'SLOWER', 'FASTER', 'RND', '', 'MONO']
+SHIFT = ['PLAY', 'REV', 'PING', 'CLEAR', '<GRID', 'GRID>', 'SYNC', 'SLOWER', 'FASTER', 'RND', 'RND-AUTO', 'MONO']
 EUCL = ['1', '2', '3', '4', '5', '6', '7', '8', 'ROT', 'SHUF', 'ORDER', 'TIE']
 QUAL = ['22k 8b', '11k 8b', '8.8k 8b', '22k 4b', '11k 4b', '', '', '', '', '', '', '']
 
@@ -215,7 +215,7 @@ body = f'''
 <tr><td>Mode + DECAY fader</td><td>hold a Mode, move the second fader</td><td>While that side is held: the loop's <b>start point</b>. Bottom = where you held it, top = the last 1/8 beat of the loop; it snaps to the 1/8-beat grid, acts at once and stays on the beat (status shows "start +2 3/8 beats"). Feedback doesn't move: it picks up again once the fader passes its old position. Releasing Mode after this doesn't toggle Hold.</td><td>hold the Mode key + mouse</td></tr>
 <tr><td>VOLUME fader</td><td>third fader</td><td>Delay feed: how loud the input is recorded into the delay. The dry signal is not affected. 82 % of the travel = 100 %.</td><td>mouse</td></tr>
 <tr><td>Keys</td><td>two 12-key rows</td><td>Delay time in beats (or Euclid controls in Euclid mode)</td><td>left (top row) <kbd>Q 2 W 3 E R 5 T 6 Y 7 U</kbd><br>right (bottom row) <kbd>Z S X D C V G B H N J M</kbd></td></tr>
-<tr><td>LEDs</td><td>right of the faders</td><td>White = delay, yellow = reverse, purple = Hold. Short flash on every repeat, loop or Euclid hit. While Mode is held, they blink the ping tempo.</td><td>–</td></tr>
+<tr><td>LEDs</td><td>right of the faders</td><td>White = delay, yellow = reverse, purple = Hold, off (red) = stopped. Short flash on every repeat, loop or Euclid hit. While Mode is held, they blink the ping tempo.</td><td>–</td></tr>
 </table>
 <p>MIDI: notes on channel 1 press the left keys and notes on channel 2 press the right keys (C = key 1 … B = key 12, any octave).</p>
 
@@ -243,14 +243,15 @@ body = f'''
 <div class="fig keys">{shift_map}</div>
 <table>
 <tr><th>Key</th><th>Label</th><th>What it does</th></tr>
-<tr><td>1 (C)</td><td>REV</td><td>Reverse playback (delay or loop). In delay mode the last &lt;time&gt; plays backwards like a tape loop and <b>keeps recording</b>: what you play is overdubbed onto the reversed loop every pass, in time, and older layers fade with Feedback. The same happens while the octave switch is at -12 or +12 (the old layers are transposed, new playing keeps its pitch). Uses no extra memory. Works in every quality.</td></tr>
-<tr><td>2 (C#)</td><td>RND-AUTO</td><td>On/off. Hold: a new random 1/8-beat start point every loop cycle. Euclid: every hit plays a random slice.</td></tr>
+<tr><td>1 (C)</td><td>PLAY</td><td>Start / stop this side. Stop: it goes silent and its LED goes off (the status says STOPPED). Start: the loop plays again from the top, at once, so you can drop it back in on a beat.</td></tr>
+<tr><td>2 (C#)</td><td>REV</td><td>Reverse playback (delay or loop). In delay mode the last &lt;time&gt; plays backwards like a tape loop and <b>keeps recording</b>: what you play is overdubbed onto the reversed loop every pass, in time, and older layers fade with Feedback. The same happens while the octave switch is at -12 or +12 (the old layers are transposed, new playing keeps its pitch). Uses no extra memory. Works in every quality.</td></tr>
 <tr><td>3 (D)</td><td>PING L+R</td><td>Tap twice to set the shared tempo (from either side)</td></tr>
 <tr><td>4 (D#)</td><td>CLEAR</td><td>Erase this side's memory. Echoes stop at once; a held loop stays held but silent until you release it.</td></tr>
 <tr><td>5 / 6 (E / F)</td><td>&lt;GRID / GRID&gt;</td><td>Hold: move the loop's start point one 1/8 beat earlier / later. The loop's audio stays the same: the start point wraps around inside it (past the end it comes back to the beginning), so there is never a gap. Takes effect at once; the LED flashes.</td></tr>
 <tr><td>7 (F#)</td><td>SYNC L+R</td><td>Either Mode. Resets both loops so they line up and start together from where they were held: grid offsets (GRID, RND, fader start), phasing and RND-AUTO all go back to 0 on both sides. Loops held at different moments land on the same beat grid.</td></tr>
 <tr><td>8 / 9 (G / G#)</td><td>SLOWER / FASTER</td><td>Phasing (like turning the DLD's Time knob off the grid): this side's loop gets 0.5 % longer / shorter per press, up to ±12 %. Hold the key and it keeps going, like turning a knob. The status shows how many ms it slips per loop.</td></tr>
 <tr><td>10 (A)</td><td>RND</td><td>Hold: jump at once to a new random start point, on the 1/8-beat grid and on the beat. The loop plays on from there until you press it again.</td></tr>
+<tr><td>11 (A#)</td><td>RND-AUTO</td><td>On/off. Hold: a new random 1/8-beat start point every loop cycle. Euclid: every hit plays a random slice.</td></tr>
 <tr><td>12 (B)</td><td>MONO L+R</td><td>Both sides record L+R mixed (shared setting), so they capture the same material</td></tr>
 </table>
 
@@ -277,6 +278,7 @@ body = f'''
 <tr><td>12 (B) TIE</td><td>Rests let the last slice ring on instead of muting</td></tr>
 </table>
 <ul>
+<li><b>LEDs in Euclid mode:</b> they flicker yellow when Euclid turns on or off, then light yellow on every hit and go off on rests, so you can see the rhythm. A side you released to sample blinks white fast; it records clean (no old echoes mixed in) until you tap Mode to chop it.</li>
 <li>Mode + keys still work: REV plays each slice backwards, RND-AUTO picks a random slice on every hit, and the phasing keys drift the two rhythms apart.</li>
 <li>Tap a Mode to release that side and record something new; tap it again and the new loop is chopped.</li>
 <li>In Euclid mode the keys no longer set the time; the octave switch still transposes (at -12 the loop and its steps run at half speed).</li>
@@ -299,7 +301,7 @@ body = f'''
 <h2 id="recipes">9. Recipes</h2>
 <h3>Infinite drone bed</h3><p>DECAY in the 100 % zone, MIX at ¾. Play a chord, let it build, then tap Mode to hold it. Play over it with MIX lowered.</p>
 <h3>Polyrhythmic delay</h3><p>Left key 4, right key 3 (4 against 3 beats). DECAY around 60 %. Play short notes.</p>
-<h3>Shifting loop</h3><p>Hold a loop, then Mode + 2 (C#, RND-AUTO): every cycle starts at a different 1/8-beat step, always on the grid.</p>
+<h3>Shifting loop</h3><p>Hold a loop, then Mode + 11 (A#, RND-AUTO): every cycle starts at a different 1/8-beat step, always on the grid.</p>
 <h3>Chopped break</h3><p>Hold a drum loop, hold both Modes 1 s, press 5 (5 hits), then SHUF a few times until it grooves. TIE on for a smoother feel.</p>
 <h3>Slow Reich drift on a rhythm</h3><p>In Euclid mode, set the same material and hits on both sides, then hold SLOWER on one side for a moment.</p>
 
@@ -328,7 +330,7 @@ esptool --chip esp32 --port $PORT --baud 460800 write-flash --flash-mode dio --f
 <tr><td>Octave switch</td><td>Transpose -12 · 0 · +12</td></tr>
 <tr><td>Tap Mode</td><td>Hold on/off (that side)</td></tr>
 <tr><td>Tap both Modes</td><td>Hold on/off, both sides on the same sample</td></tr>
-<tr><td>Mode + key</td><td>REV · RND-AUTO · PING · CLEAR · &lt;GRID · GRID&gt; · SYNC · SLOWER · FASTER · RND · – · MONO</td></tr>
+<tr><td>Mode + key</td><td>PLAY · REV · PING · CLEAR · &lt;GRID · GRID&gt; · SYNC · SLOWER · FASTER · RND · RND-AUTO · MONO</td></tr>
 <tr><td>Both Modes + left key 1-5</td><td>Recording quality (clears memory)</td></tr>
 <tr><td>Both Modes held 1 s</td><td>Euclid mode on/off</td></tr>
 <tr><td>MIX · DECAY · VOLUME</td><td>Dry/wet · Feedback · Delay feed</td></tr>

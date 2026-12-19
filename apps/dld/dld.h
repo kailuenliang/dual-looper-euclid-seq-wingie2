@@ -64,6 +64,7 @@ class Channel {
   w2::SampleStore store;
   Euclid eu;
   float speed = 1.f;            // set by the app each block from the octave switch
+  bool stopped = false;         // START/STOP: output muted; start plays from the top
   // published for the control core
   w2::Shared<int32_t> pubHold, pubReverse, pubTicks;
   w2::Shared<uint32_t> pubCapacity;
@@ -249,6 +250,10 @@ class Channel {
     clock_++;
     const float inc = 1.f / store.decimation();
     const float sp = inc * speed;               // read-head step per output sample
+    if (stopped != wasStopped_) {               // START/STOP
+      wasStopped_ = stopped;
+      if (!stopped) restart(xfadeSeam / sp + 1);   // start: from the top of the loop, at once
+    }
     if (speed != lastSpeed_) {                  // transpose changed: restart the delay segment
       lastSpeed_ = speed;
       if (!hold_ && !store.canOverwrite()) { period_ = segLen(); jump(segStart(), xfadeSeam / sp + 1); }
@@ -360,7 +365,9 @@ class Channel {
     y *= env_;
     // gentle low-pass on the wet signal, so low storage rates don't sound harsh
     lp_ += (y - lp_) * lpCoef();
-    return store.decimation() >= 4 ? lp_ : y;
+    { float tgt = stopped ? 0.f : 1.f;          // START/STOP: short fade, no click
+      if (gate_ != tgt) { float st = inc / (xfadeSeam > inc ? xfadeSeam : inc); gate_ = gate_ < tgt ? (gate_ + st > tgt ? tgt : gate_ + st) : (gate_ - st < tgt ? tgt : gate_ - st); } }
+    return (store.decimation() >= 4 ? lp_ : y) * gate_;
   }
 
   void publish() {
@@ -441,6 +448,7 @@ class Channel {
   uint32_t clock_ = 0;            // output samples since boot (same on both sides)
   int32_t base_ = 0, baseHold_ = 0;
   bool tape_ = false; uint32_t tapeIdx_ = 0; w2::ReadCache cacheW_;
+  bool wasStopped_ = false; float gate_ = 1.f;
   int rot_ = 0;                   // start point, in grid steps from where the loop was held
   bool euActive_ = false, decided_ = false; int step_ = 0; float stepLeft_ = 0, env_ = 1.f, envTarget_ = 1.f;
 };
@@ -453,7 +461,7 @@ class DualLoopingDelay {
     return l[k % 12];
   }
   static const char *shiftLabel(int k) {
-    static const char *l[12] = {"REV", "RND-AUTO", "PING L+R", "CLEAR", "<GRID", "GRID>", "SYNC L+R", "SLOWER", "FASTER", "RND", "", "MONO L+R"};
+    static const char *l[12] = {"PLAY", "REV", "PING L+R", "CLEAR", "<GRID", "GRID>", "SYNC L+R", "SLOWER", "FASTER", "RND", "RND-AUTO", "MONO L+R"};
     return l[k % 12];
   }
   static const char *faderLabel(int i) { static const char *l[3] = {"Mix", "Feedback", "Delay feed"}; return l[i % 3]; }
@@ -509,7 +517,6 @@ class DualLoopingDelay {
     mix_.set(p.fader[w2::MIX]);
     float v = p.fader[w2::VOLUME]; feed_.set(v * v * 1.5f);
 
-    bool bothDown = p.mode[0] && p.mode[1];
     for (int s = 0; s < 2; s++) {
       mode_[s].update(p.mode[s], p.ms);
       for (int k = 0; k < 12; k++) key_[s][k].update(p.key[s][k], p.ms);
@@ -520,6 +527,10 @@ class DualLoopingDelay {
       if (mode_[s].pressed && p.ms - modeUpAt_[s] < 60) { tapPending_[s] = false; mode_[s].downAt = downAtKeep_[s]; }
       if (mode_[s].pressed) downAtKeep_[s] = mode_[s].downAt;
     }
+    // both Modes held: debounced, and a dropout of up to 60 ms on either button doesn't count
+    // as letting go (so the 1 s Euclid hold isn't restarted by a flaky contact)
+    auto held = [&](int s) { return mode_[s].down || (p.ms - modeUpAt_[s] < 60 && modeUpAt_[s] != 0); };
+    bool bothDown = (mode_[0].down || mode_[1].down) && held(0) && held(1);   // both up at once = really let go
     // middle fader: feedback, or (while one Mode is held and the fader moves) that side's start point
     const float fd = p.fader[w2::DECAY];
     if (!fbInit_) { fbInit_ = true; fbFader_ = fd; }
@@ -552,6 +563,7 @@ class DualLoopingDelay {
         bothDone_ = true; shiftUsed_[0] = shiftUsed_[1] = true;
         bool on = !euOn_.get();
         euOn_.set(on);
+        euBlinkUntil_ = p.ms + 600;   // both LEDs flicker: Euclid changed
         if (on) { ageMs_.set(0); send(0, CMD_HOLD_BOTH, 1); }   // chop what is in the loop right now
       }
     }
@@ -609,6 +621,14 @@ class DualLoopingDelay {
       bool hold = c_[s].pubHold.get(), rev = c_[s].pubReverse.get();
       w2::LedColor c;
       if (mode_[s].down) c = ((p.ms - pingAnchor_) % pingMs_) < 60 ? w2::LED_WHITE : w2::LED_RED;   // shift: show ping
+      else if (stop_[s].get()) c = w2::LED_RED;   // stopped: LED off
+      else if ((int32_t)(euBlinkUntil_ - p.ms) > 0) c = ((p.ms / 80) & 1) ? w2::LED_YELLOW : w2::LED_RED;   // Euclid on/off: flicker
+      else if (euOn_.get() && hold) {             // Euclid: yellow on every hit, off on rests
+        int32_t st = c_[s].pubStep.get();
+        bool hit = st >= 0 && ((euPattern_[s].get() >> st) & 1);
+        c = hit ? w2::LED_YELLOW : w2::LED_RED;
+      }
+      else if (euOn_.get()) c = ((p.ms / 120) & 1) ? w2::LED_WHITE : w2::LED_RED;   // Euclid, sampling: fast white blink
       else if (hold) c = flash ? (rev ? w2::LED_YELLOW : w2::LED_RED) : w2::LED_PURPLE;
       else c = flash ? w2::LED_RED : (rev ? w2::LED_YELLOW : w2::LED_WHITE);
       leds.color[s] = c;
@@ -640,14 +660,18 @@ class DualLoopingDelay {
     }
     const float mixT = mix_.get(), fb = fb_.get(), feed = feed_.get();
     const bool mono = mono_.get();
-    float seam[2], grid[2];
+    float seam[2], grid[2], fbS[2];
     for (int s = 0; s < 2; s++) {
+      c_[s].stopped = stop_[s].get();
       { int32_t tr = transpose_[s].get(); c_[s].speed = tr > 0 ? 2.f : (tr < 0 ? 0.5f : 1.f); }
       c_[s].eu.on = euOn_.get();
       c_[s].eu.pattern = (uint8_t)euPattern_[s].get();
       c_[s].eu.map = euMap_[s].get();
       c_[s].eu.tie = euTie_[s].get();
       seam[s] = DLD_SEAM_MS * 0.001f * c_[s].storeRate();
+      // Euclid mode, side released to sample something new: record it clean (no old echoes
+      // mixed in), so the next chop holds only what you just played
+      fbS[s] = (euOn_.get() && !c_[s].holding()) ? 0.f : fb;
       grid[s] = gridStore(c_[s]);
     }
     for (int i = 0; i < n; i++) {
@@ -655,8 +679,8 @@ class DualLoopingDelay {
       float dry = w2::clampf(2.f * (1.f - mixS_), 0, 1), wet = w2::clampf(2.f * mixS_, 0, 1);
       float xl = inL[i], xr = inR[i];
       if (mono) xl = xr = 0.5f * (xl + xr);
-      float yl = c_[0].tick(xl * feed, fb, seam[0], autoRnd_[0].get(), rng_, grid[0]);
-      float yr = c_[1].tick(xr * feed, fb, seam[1], autoRnd_[1].get(), rng_, grid[1]);
+      float yl = c_[0].tick(xl * feed, fbS[0], seam[0], autoRnd_[0].get(), rng_, grid[0]);
+      float yr = c_[1].tick(xr * feed, fbS[1], seam[1], autoRnd_[1].get(), rng_, grid[1]);
       outL[i] = w2::softClip(inL[i] * dry + yl * wet);
       outR[i] = w2::softClip(inR[i] * dry + yr * wet);
     }
@@ -680,10 +704,12 @@ class DualLoopingDelay {
       if (c.pubReverse.get()) t.str("  rev");
       if (transpose_[side].get()) t.str(transpose_[side].get() > 0 ? "  +12" : "  -12");
       if (autoRnd_[side].get()) t.str("  rnd-auto");
+      if (stop_[side].get()) t.str("  STOPPED");
       if (!hold) t.str("  (recording: tap Mode to chop)");
       progress = c.pubPos.get();
       return;
     }
+    if (stop_[side].get()) t.str("STOPPED  ");
     t.str(hold ? "HOLD  " : "delay ");
     float b = shownBeats_[side];
     if (b < 1.f) t.num((int)(b * 8 + 0.5f)).str("/8"); else t.num((int)b);
@@ -733,8 +759,8 @@ class DualLoopingDelay {
 
   void shiftKey(int s, int k, uint32_t ms) {
     switch (k) {
-      case 0: send(s, CMD_REVERSE); break;
-      case 1: autoRnd_[s].set(!autoRnd_[s].get()); break;   // RND-AUTO: a new random start every cycle
+      case 0: stop_[s].set(!stop_[s].get()); break;   // PLAY (start/stop): stop mutes this side; start = play from the top
+      case 1: send(s, CMD_REVERSE); break;
       case 2:   // Ping: tap twice
         if (lastPing_ && ms - lastPing_ > 40 && ms - lastPing_ < 4000) { pingMs_ = ms - lastPing_; pingAnchor_ = ms; }
         lastPing_ = ms;
@@ -749,6 +775,7 @@ class DualLoopingDelay {
       case 7: phase_[s] += DLD_PHASE_STEP; if (phase_[s] > DLD_PHASE_MAX) phase_[s] = DLD_PHASE_MAX; break;   // SLOWER
       case 8: phase_[s] -= DLD_PHASE_STEP; if (phase_[s] < -DLD_PHASE_MAX) phase_[s] = -DLD_PHASE_MAX; break;   // FASTER
       case 9: send(s, CMD_RANDOM); break;          // RND: jump to a new random start, at once
+      case 10: autoRnd_[s].set(!autoRnd_[s].get()); break;   // RND-AUTO: a new random start every cycle
       case 11: mono_.set(!mono_.get()); break;
       default: break;
     }
@@ -823,6 +850,7 @@ class DualLoopingDelay {
   w2::Shared<bool> mono_, autoRnd_[2];
   w2::Shared<bool> euOn_, euTie_[2];
   w2::Shared<int32_t> transpose_[2];
+  w2::Shared<bool> stop_[2];               // START/STOP per side
   w2::Shared<int32_t> resetReq_;           // RESET L+R: bumped by the control core
   int32_t lastReset_ = 0;                  // audio core only
   w2::Shared<int32_t> startReq_[2];        // Mode + middle fader: start point 0..1000, -1 = not in use
@@ -833,6 +861,7 @@ class DualLoopingDelay {
   // control core only
   w2::Button mode_[2], key_[2][12];
   bool shiftUsed_[2] = {false, false};
+  uint32_t euBlinkUntil_ = 0;
   uint32_t modeUpAt_[2] = {0, 0}, downAtKeep_[2] = {0, 0};
   // Mode + middle fader = start point; feedback stays where it was until the fader comes back to it
   float fbFader_ = 0.f, fbAtPress_[2] = {0, 0};
