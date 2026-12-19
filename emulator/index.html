@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wingie2 emulator</title>
+<style>
+  :root { --alu:#d3d5d7; --alu2:#c3c6c9; --ink:#262626; --muted:#6d6f72; --accent:#c8553d; --shift:#b07d00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#ecebe7; color:var(--ink); }
+  header { padding:14px 22px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header .app { color:var(--muted); }
+  button.start { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:8px 14px; font-weight:600; cursor:pointer; }
+  .wrap { display:flex; gap:22px; padding:0 22px; align-items:flex-start; flex-wrap:wrap; }
+  kbd { display:inline-block; background:#fff; border:1px solid #aaa; border-bottom-width:2px; border-radius:4px; padding:0 4px;
+        font: 600 10px/14px ui-monospace, Menlo, monospace; color:#333; min-width:16px; text-align:center; }
+
+  /* ---- the device, laid out like the real front panel */
+  .device { width:640px; background:linear-gradient(160deg, #e2e4e6, var(--alu) 40%, var(--alu2)); border-radius:18px; padding:22px 24px 20px;
+            box-shadow: 0 2px 0 #a9acaf, 0 14px 34px rgba(0,0,0,.18); user-select:none; position:relative; }
+  .lab { font-size:9px; letter-spacing:.08em; text-transform:uppercase; color:#55585c; text-align:center; line-height:1.25; }
+  .fn { font-size:10px; font-weight:700; color:var(--accent); text-align:center; line-height:1.2; }
+  .top { display:grid; grid-template-columns: 210px 1fr 120px; gap:8px; height:300px; }
+  .grille { width:44px; height:44px; border-radius:50%; background:radial-gradient(circle, #333 1.6px, transparent 2px) 0 0/9px 9px; opacity:.55; }
+  .controls { display:grid; grid-template-columns: 1fr 1fr; grid-template-rows: 52px 1fr 1fr auto; gap:8px 10px; }
+  .both { grid-column: 1 / span 2; }
+  .banner { position:absolute; top:-10px; left:50%; transform:translateX(-50%); background:var(--shift); color:#fff; font-weight:700; font-size:11px; letter-spacing:.1em; padding:2px 10px; border-radius:10px; display:none; }
+  .device.alt .banner { display:block; }
+  .device.alt .key.w .cap { background:linear-gradient(#fff6d8, #f0d98a); }
+  .device.alt .key.b .cap { background:linear-gradient(#6b5310, #3d2f08); }
+  .device.alt .key .cap { font-size:12px; }
+  .cell { display:flex; flex-direction:column; align-items:center; gap:3px; }
+  .switch { width:26px; background:#9a9da1; border-radius:13px; padding:3px; display:flex; flex-direction:column; gap:2px; cursor:pointer; box-shadow: inset 0 1px 3px #0005; }
+  .switch span { height:16px; border-radius:8px; }
+  .switch span.on { background:linear-gradient(#fafafa, #bbb); box-shadow:0 1px 2px #0006; }
+  .swrow { display:flex; gap:6px; align-items:center; }
+  .swlabels { display:flex; flex-direction:column; justify-content:space-between; font-size:10px; font-weight:700; color:var(--accent); gap:2px; }
+  .swlabels div { height:18px; line-height:18px; white-space:nowrap; }
+  .swlabels div.on { color:var(--ink); }
+  .swkeys { display:flex; flex-direction:column; justify-content:space-between; height:60px; }
+  .modebtn { width:40px; height:40px; border-radius:50%; background:linear-gradient(#f1f1f1, #c9cbcd); border:1px solid #9a9da1; cursor:pointer;
+             box-shadow:0 2px 0 #8d9094; }
+  .modebtn.down { transform:translateY(2px); box-shadow:0 0 0 #8d9094; background:#bfc2c5; }
+  .faders { display:flex; justify-content:center; gap:30px; padding-top:4px; }
+  .fader { display:flex; flex-direction:column; align-items:center; gap:4px; width:62px; }
+  .fader input { writing-mode: vertical-lr; direction: rtl; height:190px; width:24px; accent-color:#333; }
+  .rightcol { display:flex; flex-direction:column; align-items:flex-end; justify-content:space-between; }
+  .leds { display:flex; gap:14px; margin-bottom:6px; }
+  .ledbox { display:flex; flex-direction:column; align-items:center; gap:3px; }
+  .led { width:14px; height:14px; border-radius:50%; border:1px solid #0003; background:#e0332b; }
+  .led.c0 { background:#e0332b; box-shadow:0 0 8px #e0332b; }
+  .led.c1 { background:#a14bd8; box-shadow:0 0 10px #a14bd8; }
+  .led.c2 { background:#f4c430; box-shadow:0 0 10px #f4c430; }
+  .led.c3 { background:#fff; box-shadow:0 0 10px #fff; }
+  /* keyboards: right channel on top, left channel below, as on the device */
+  .kb { margin-top:10px; padding:6px 4px 2px; border-radius:12px; position:relative; }
+  .kb .side { position:absolute; left:-18px; top:50%; transform:translateY(-50%) rotate(-90deg); font-size:9px; letter-spacing:.12em; color:#55585c; }
+  .kb.shift { background:rgba(244,196,48,.18); }
+  .krow { position:relative; height:76px; }
+  .key { position:absolute; width:58px; display:flex; flex-direction:column; align-items:center; cursor:pointer; }
+  .key .cap { width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:15px; }
+  .key.w .cap { background:linear-gradient(#fff, #dcdcdc); border:1px solid #a5a5a5; color:#333; box-shadow:0 2px 0 #9a9a9a; }
+  .key.b .cap { background:linear-gradient(#3a3a3a, #111); color:#eee; box-shadow:0 2px 0 #000; }
+  .key.down .cap { background:var(--accent) !important; color:#fff; transform:translateY(2px); box-shadow:none; }
+  .key .sh { font-size:9px; font-weight:700; color:var(--shift); height:12px; white-space:nowrap; margin-bottom:1px; }
+  .key .ck { margin-top:3px; }
+  .kb.shift .key .sh { color:#fff; background:var(--shift); border-radius:3px; padding:0 3px; }
+  .kb.shift .key .sh:empty { background:none; }
+  .kb.shift .key .cap { opacity:.75; }
+  .kb .note { position:absolute; right:2px; bottom:-2px; font-size:9px; color:#777; }
+
+  /* ---- readouts */
+  .side-panel { flex:1; min-width:300px; display:flex; flex-direction:column; gap:14px; }
+  .card { background:#f7f6f3; border-radius:12px; padding:14px 18px; border:1px solid #e1dfd9; }
+  .card h3 { margin:0 0 8px; font-size:13px; }
+  .card p, .card li { margin:4px 0; color:#4a4843; }
+  .status { font-family: ui-monospace, Menlo, monospace; font-size:13px; min-height:20px; }
+  .bar { height:6px; background:#e1dfd9; border-radius:3px; overflow:hidden; margin:4px 0 6px; }
+  .bar div { height:100%; width:0; background:var(--ink); }
+  .meter { display:flex; gap:6px; align-items:center; font-size:11px; color:var(--muted); }
+  .meter .m { width:90px; height:5px; background:#e1dfd9; border-radius:3px; overflow:hidden; }
+  .meter .m div { height:100%; width:0; background:#5a9e6f; }
+  .global { font-family: ui-monospace, Menlo, monospace; font-size:12px; color:#4a4843; }
+  select, input[type=number] { font:inherit; padding:3px 6px; }
+  .warn { color:var(--accent); }
+  .legend { font-size:12px; color:var(--muted); }
+  .legend b.r { color:var(--accent); } .legend b.y { color:var(--shift); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Wingie2 emulator</h1>
+  <span class="app" id="appName">loading…</span>
+  <button class="start" id="start">Start audio</button>
+  <span id="audioInfo" class="app"></span>
+</header>
+
+<div class="wrap">
+  <div>
+    <div class="device" id="device"></div>
+    <p class="legend" style="max-width:640px">Each control shows the panel's own name (grey), what it does in this app (<b class="r">red</b>) and its
+      computer key. <b class="y">Yellow</b> labels on the keys are what they do while that side's MODE button is held;
+      they light up when you hold it.</p>
+  </div>
+  <div class="side-panel">
+    <div class="card">
+      <h3>Left</h3>
+      <div class="status" id="st0">—</div><div class="bar"><div id="bar0"></div></div>
+      <div class="meter"><span>in</span><div class="m"><div id="mi0"></div></div><span>out</span><div class="m"><div id="mo0"></div></div></div>
+      <h3 style="margin-top:12px">Right</h3>
+      <div class="status" id="st1">—</div><div class="bar"><div id="bar1"></div></div>
+      <div class="meter"><span>in</span><div class="m"><div id="mi1"></div></div><span>out</span><div class="m"><div id="mo1"></div></div></div>
+      <p class="global" id="global" style="margin-top:12px"></p>
+    </div>
+    <div class="card">
+      <h3>This app</h3>
+      <p id="help"></p>
+    </div>
+    <div class="card">
+      <h3>Input</h3>
+      <p>The <b>LINE / MIC</b> switch picks the input, like the real one. <b>MIC</b> is your computer's microphone
+        (use headphones, or it will feed back). <b>LINE</b> plays this source on a loop:</p>
+      <p><select id="lineSrc">
+        <option value="pattern">Built-in test pattern (drums + plucks)</option>
+        <option value="tone">Sine tones (440 Hz left, 660 Hz right)</option>
+        <option value="file">Audio file…</option>
+        <option value="none">Silence</option>
+      </select>
+      <input type="file" id="file" accept="audio/*" style="display:none"></p>
+      <p>Device RAM for the app's buffers:
+        <input type="number" id="ram" value="136" min="16" max="4096" step="8" style="width:80px"> KB
+        <span class="app" id="chunks"></span></p>
+      <p style="font-size:12px;color:#7a756c">A Wingie2 reports 136 KB of buffer RAM with this firmware (the real device has no PSRAM).
+        After flashing, type <code>info</code> in the serial monitor for the exact figure.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const KEYMAP = [
+  ['q','2','w','3','e','r','5','t','6','y','7','u'],   // left loop = top row, C..B
+  ['z','s','x','d','c','v','g','b','h','n','j','m'],   // right loop = bottom row, C..B
+];
+const MODE_KEY = ['1', '0'], OCT_KEYS = [['a', 'f'], ['k', 'l']], SRC_KEY = 'i';
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const PANEL_FADERS = ['MIX', 'DECAY', 'VOLUME'];
+
+const panel = {
+  key: [Array(12).fill(false), Array(12).fill(false)],
+  mode: [false, false], oct: [0, 0], fader: [0.5, 0.6, 0.82], lineIn: true,
+};
+let node = null, ctx = null, wasmModule = null;
+const ui = { led: [], status: [], bar: [], keys: [[], []], keyLabel: [[], []], keyShift: [[], []], kb: [],
+             mode: [], modeFn: [], oct: [], octLab: [], meters: [], faderName: [], src: [], srcLab: [] };
+
+function send() { if (node) node.port.postMessage({ t: 'panel', p: panel }); }
+
+// ---------------------------------------------------------------- build the panel
+function el(tag, cls, parent, text) {
+  const e = document.createElement(tag); if (cls) e.className = cls;
+  if (parent) parent.appendChild(e); if (text != null) e.textContent = text; return e;
+}
+function kbd(parent, k) { return el('kbd', null, parent, k.toUpperCase()); }
+function hold(e, on, off) {
+  e.addEventListener('pointerdown', (ev) => { e.setPointerCapture(ev.pointerId); on(); });
+  e.addEventListener('pointerup', off); e.addEventListener('pointercancel', off);
+}
+// a vertical switch; positions listed top to bottom
+function buildSwitch(parent, n, onPick) {
+  const sw = el('div', 'switch', parent); const parts = [];
+  for (let i = 0; i < n; i++) { const p = el('span', null, sw); p.onclick = () => onPick(i); parts.push(p); }
+  return parts;
+}
+function buildOct(parent, s) {
+  const cell = el('div', 'cell', parent);
+  el('div', 'lab', cell, s ? 'R.Octave' : 'L.Octave');
+  const row = el('div', 'swrow', cell);
+  const keys = el('div', 'swkeys', row); kbd(keys, OCT_KEYS[s][1]); kbd(keys, OCT_KEYS[s][0]);
+  ui.oct[s] = buildSwitch(row, 3, (i) => setOct(s, 1 - i));        // top = +1, bottom = -1
+  const labs = el('div', 'swlabels', row); ui.octLab[s] = [0, 1, 2].map(() => el('div', null, labs));
+}
+function buildMode(parent, s) {
+  const cell = el('div', 'cell', parent);
+  el('div', 'lab', cell, s ? 'R.Mode' : 'L.Mode');
+  const b = el('div', 'modebtn', cell); ui.mode[s] = b;
+  hold(b, () => setMode(s, true), () => setMode(s, false));
+  ui.modeFn[s] = el('div', 'fn', cell);
+  kbd(cell, MODE_KEY[s]);
+}
+function buildDevice() {
+  const dev = document.getElementById('device');
+  const top = el('div', 'top', dev);
+  // left block: mic, source switch, octave switches, mode buttons
+  const left = el('div', 'controls', top);
+  const g = el('div', 'cell', left); el('div', 'grille', g); el('div', 'lab', g, 'L mic');
+  const src = el('div', 'cell', left); el('div', 'lab', src, 'Source');
+  const srow = el('div', 'swrow', src);
+  ui.src = buildSwitch(srow, 2, (i) => setLine(i === 0));          // up = LINE, down = MIC
+  const sl = el('div', 'swlabels', srow); ui.srcLab = [el('div', null, sl, 'LINE'), el('div', null, sl, 'MIC')];
+  kbd(srow, SRC_KEY);
+  buildOct(left, 0); buildOct(left, 1); buildMode(left, 0); buildMode(left, 1);
+  ui.bothFn = el('div', 'fn both', left);
+  ui.banner = el('div', 'banner', dev, 'EUCLID');
+  // faders
+  const f = el('div', 'faders', top);
+  PANEL_FADERS.forEach((name, i) => {
+    const w = el('div', 'fader', f);
+    el('div', 'lab', w, name);
+    const r = el('input', null, w); r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.001; r.value = panel.fader[i];
+    r.oninput = () => { panel.fader[i] = +r.value; send(); };
+    ui.faderName[i] = el('div', 'fn', w);
+    el('div', 'lab', w, 'mouse');
+  });
+  // right block: mic, LEDs
+  const rc = el('div', 'rightcol', top);
+  const g2 = el('div', 'cell', rc); el('div', 'grille', g2); el('div', 'lab', g2, 'R mic');
+  const leds = el('div', 'leds', rc);
+  for (const s of [0, 1]) { const b = el('div', 'ledbox', leds); ui.led[s] = el('div', 'led c0', b); el('div', 'lab', b, s ? 'R' : 'L'); }
+  // keyboards: left loop on top (L.Mode), right loop below (R.Mode), as in Meng Qi's layout
+  for (const s of [0, 1]) buildKeyboard(dev, s);
+}
+function buildKeyboard(dev, s) {
+  const kb = el('div', 'kb', dev); ui.kb[s] = kb;
+  el('div', 'side', kb, s ? 'RIGHT' : 'LEFT');
+  const blackRow = el('div', 'krow', kb), whiteRow = el('div', 'krow', kb);
+  const whites = [0, 2, 4, 5, 7, 9, 11], step = 84;
+  for (let k = 0; k < 12; k++) {
+    const isW = whites.includes(k);
+    const key = el('div', 'key ' + (isW ? 'w' : 'b'), isW ? whiteRow : blackRow);
+    const x = isW ? whites.indexOf(k) * step : (whites.indexOf(k - 1) + 0.5) * step;
+    key.style.left = (x + 12) + 'px';
+    ui.keyShift[s][k] = el('div', 'sh', key);
+    const cap = el('div', 'cap', key); ui.keyLabel[s][k] = cap;
+    const ck = el('div', 'ck', key); kbd(ck, KEYMAP[s][k]);
+    key.title = NOTE_NAMES[k];
+    hold(key, () => setKey(s, k, true), () => setKey(s, k, false));
+    ui.keys[s][k] = key;
+  }
+}
+buildDevice();
+for (const s of [0, 1]) {
+  ui.status[s] = document.getElementById('st' + s); ui.bar[s] = document.getElementById('bar' + s);
+  ui.meters[s] = [document.getElementById('mi' + s), document.getElementById('mo' + s)];
+}
+
+function setKey(s, k, v) { panel.key[s][k] = v; ui.keys[s][k].classList.toggle('down', v); send(); }
+function setMode(s, v) { panel.mode[s] = v; ui.mode[s].classList.toggle('down', v); ui.kb[s].classList.toggle('shift', v); send(); }
+function setOct(s, v) {
+  panel.oct[s] = v;
+  ui.oct[s].forEach((b, i) => b.classList.toggle('on', 1 - i === v));
+  ui.octLab[s].forEach((b, i) => b.classList.toggle('on', 1 - i === v));
+  send();
+}
+function setLine(v) {
+  panel.lineIn = v;
+  ui.src.forEach((b, i) => b.classList.toggle('on', (i === 0) === v));
+  ui.srcLab.forEach((b, i) => b.classList.toggle('on', (i === 0) === v));
+  routeInput(); send();
+}
+setOct(0, 0); setOct(1, 0); setLine(true);
+
+// ---------------------------------------------------------------- computer keyboard
+const down = new Set();
+addEventListener('keydown', (e) => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const k = e.key.toLowerCase(); down.add(k);
+  for (let s = 0; s < 2; s++) { const i = KEYMAP[s].indexOf(k); if (i >= 0) return setKey(s, i, true); }
+  for (let s = 0; s < 2; s++) {
+    if (k === MODE_KEY[s]) return setMode(s, true);
+    if (k === OCT_KEYS[s][0]) return setOct(s, Math.max(-1, panel.oct[s] - 1));
+    if (k === OCT_KEYS[s][1]) return setOct(s, Math.min(1, panel.oct[s] + 1));
+  }
+  if (k === SRC_KEY) setLine(!panel.lineIn);
+});
+addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase(); down.delete(k);
+  for (let s = 0; s < 2; s++) { const i = KEYMAP[s].indexOf(k); if (i >= 0) return setKey(s, i, false); }
+  for (let s = 0; s < 2; s++) if (k === MODE_KEY[s]) setMode(s, false);
+});
+
+// ---------------------------------------------------------------- audio
+let micNode = null, micGain, lineGain, lineSource = null, fileBuffer = null;
+
+function makePattern(kind) {
+  const sr = ctx.sampleRate, len = Math.round(sr * 2), b = ctx.createBuffer(2, len, sr);
+  const L = b.getChannelData(0), R = b.getChannelData(1);
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    if (kind === 'tone') { L[i] = 0.3 * Math.sin(2 * Math.PI * 440 * t); R[i] = 0.3 * Math.sin(2 * Math.PI * 660 * t); continue; }
+    const beat = t % 0.5, kick = 0.7 * Math.exp(-beat * 30) * Math.sin(2 * Math.PI * (50 + 90 * Math.exp(-beat * 40)) * beat);
+    const hat = (t + 0.25) % 0.5 < 0.03 ? (Math.random() * 2 - 1) * 0.15 * Math.exp(-((t + 0.25) % 0.5) * 120) : 0;
+    const notes = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880, 698.46];
+    const q = t % 0.25, n = notes[Math.floor(t / 0.25) % 8];
+    const pluck = 0.25 * Math.exp(-q * 14) * (Math.sin(2 * Math.PI * n * q) + 0.3 * Math.sin(4 * Math.PI * n * q));
+    L[i] = kick + hat + pluck * 0.4; R[i] = kick * 0.4 + hat + pluck;
+  }
+  return b;
+}
+function startLine() {
+  if (lineSource) { try { lineSource.stop(); } catch (e) {} lineSource.disconnect(); lineSource = null; }
+  const kind = document.getElementById('lineSrc').value;
+  const buf = kind === 'file' ? fileBuffer : kind === 'none' ? null : makePattern(kind);
+  if (!buf) return;
+  lineSource = ctx.createBufferSource(); lineSource.buffer = buf; lineSource.loop = true;
+  lineSource.connect(lineGain); lineSource.start();
+}
+async function routeInput() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  lineGain.gain.setTargetAtTime(panel.lineIn ? 1 : 0, t, 0.01);
+  micGain.gain.setTargetAtTime(panel.lineIn ? 0 : 1, t, 0.01);
+  if (!panel.lineIn && !micNode) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 } });
+      micNode = ctx.createMediaStreamSource(stream); micNode.connect(micGain);
+    } catch (e) { document.getElementById('audioInfo').innerHTML = '<span class="warn">Microphone blocked: ' + e.message + '</span>'; }
+  }
+}
+document.getElementById('lineSrc').onchange = (e) => {
+  if (e.target.value === 'file') document.getElementById('file').click(); else if (ctx) startLine();
+};
+document.getElementById('file').onchange = async (e) => {
+  const f = e.target.files[0]; if (!f || !ctx) return;
+  fileBuffer = await ctx.decodeAudioData(await f.arrayBuffer()); startLine();
+};
+document.getElementById('ram').onchange = (e) => {
+  if (node) node.port.postMessage({ t: 'reset', ramBytes: Math.round(+e.target.value * 1024) });
+};
+
+async function loadWasm() {
+  const res = await fetch('app.wasm', { cache: 'no-store' });
+  wasmModule = await WebAssembly.compile(await res.arrayBuffer());
+}
+document.getElementById('start').onclick = async () => {
+  if (ctx) return;
+  try { ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }); }
+  catch (e) { ctx = new AudioContext(); }
+  await ctx.audioWorklet.addModule('worklet.js');
+  node = new AudioWorkletNode(ctx, 'wingie2', {
+    numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+    channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+    processorOptions: { module: wasmModule, ramBytes: Math.round(+document.getElementById('ram').value * 1024) },
+  });
+  node.port.onmessage = (e) => onStatus(e.data);
+  micGain = ctx.createGain(); lineGain = ctx.createGain();
+  micGain.connect(node); lineGain.connect(node); node.connect(ctx.destination);
+  startLine(); routeInput(); send();
+  const s = document.getElementById('start'); s.textContent = 'Audio running'; s.disabled = true; s.style.opacity = .6;
+  document.getElementById('audioInfo').textContent = ctx.sampleRate === 44100 ? '44.1 kHz, like the device'
+    : `running at ${ctx.sampleRate} Hz (device runs 44.1 kHz; pitches and times will be off)`;
+};
+
+const meterHold = [];
+const labels = { base: [], alt: [] };
+let altShown = false;
+function showAlt(on) {
+  altShown = on;
+  document.getElementById('device').classList.toggle('alt', on);
+  for (let s = 0; s < 2; s++) for (let k = 0; k < 12; k++) ui.keyLabel[s][k].textContent = (on ? labels.alt : labels.base)[k] || '';
+}
+function onStatus(m) {
+  if (m.t === 'hello') { document.getElementById('appName').textContent = m.name; }
+  if (m.t !== 'status') return;
+  window.w2last = m;   // handy for debugging in the console
+  for (let s = 0; s < 2; s++) {
+    ui.led[s].className = 'led c' + m.led[s];
+    ui.status[s].textContent = m.text[s];
+    ui.bar[s].style.width = (m.progress[s] * 100).toFixed(1) + '%';
+    for (let j = 0; j < 2; j++) {   // peak meters with a slow fall
+      const v = Math.max(m.peak[j * 2 + s], (meterHold[j * 2 + s] || 0) * 0.9);
+      meterHold[j * 2 + s] = v;
+      ui.meters[s][j].style.width = Math.min(100, v * 100) + '%';
+      ui.meters[s][j].style.background = v >= 0.99 ? '#c8553d' : '#5a9e6f';
+    }
+  }
+  document.getElementById('chunks').textContent = `(${m.chunks} × 8 KB chunks)`;
+  document.getElementById('global').textContent = m.global;
+  if (!!m.alt !== altShown) showAlt(!!m.alt);
+}
+
+loadWasm().then(async () => {
+  // read the app's name and labels without starting audio
+  const inst = await WebAssembly.instantiate(wasmModule, {});
+  const x = inst.exports;
+  const str = (ptr) => { const b = new Uint8Array(x.memory.buffer, ptr, 2000); let n = 0; while (b[n]) n++;
+    return new TextDecoder().decode(b.subarray(0, n)); };
+  document.getElementById('appName').textContent = str(x.w2_app_name());
+  document.getElementById('help').textContent = str(x.w2_help());
+  document.title = 'Wingie2 emulator · ' + str(x.w2_app_name());
+  for (let s = 0; s < 2; s++) for (let k = 0; k < 12; k++) {
+    ui.keyLabel[s][k].textContent = str(x.w2_key_label(k));
+    labels.base[k] = str(x.w2_key_label(k)); labels.alt[k] = x.w2_alt_label ? str(x.w2_alt_label(k)) : labels.base[k];
+    ui.keyShift[s][k].textContent = str(x.w2_shift_label(k));
+  }
+  for (let i = 0; i < 3; i++) ui.faderName[i].textContent = str(x.w2_fader_label(i));
+  for (let s = 0; s < 2; s++) {
+    ui.octLab[s].forEach((b, i) => { b.textContent = str(x.w2_oct_label(1 - i)); });
+    ui.modeFn[s].textContent = str(x.w2_mode_label()).replace('  |  ', '\n');
+    ui.modeFn[s].style.whiteSpace = 'pre-line';
+  }
+  if (x.w2_both_mode_label) ui.bothFn.textContent = str(x.w2_both_mode_label());
+}).catch((e) => {
+  document.getElementById('appName').innerHTML = '<span class="warn">Could not load app.wasm (' + e.message +
+    '). Open this page through tools/run_emulator.sh, not as a file.</span>';
+});
+</script>
+</body>
+</html>

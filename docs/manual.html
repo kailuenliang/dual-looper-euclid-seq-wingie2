@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dual Looper and Euclid Seq for Mengqi Wingie2 · Manual</title><style>
+:root{--ink:#262626;--muted:#6d6f72;--acc:#c8553d;--sh:#a87400;--euc:#3d6fb6;--bg:#f6f5f1}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 24px 80px}
+h1{font-size:30px;margin:0 0 4px} h2{font-size:21px;margin:42px 0 10px;padding-top:12px;border-top:1px solid #e2e0da} h3{font-size:16px;margin:22px 0 6px}
+.sub{color:var(--muted);margin:0 0 18px} nav{columns:3;font-size:14px;background:#fff;border:1px solid #e2e0da;border-radius:10px;padding:12px 18px}
+nav a{color:var(--ink);text-decoration:none;display:block;padding:2px 0} nav a:hover{color:var(--acc)}
+table{border-collapse:collapse;width:100%;margin:8px 0 14px;background:#fff;border-radius:8px;overflow:hidden;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid #eeece6;vertical-align:top} th{background:#efede7;font-weight:600}
+kbd{display:inline-block;background:#fff;border:1px solid #aaa;border-bottom-width:2px;border-radius:4px;padding:0 5px;font:600 12px/17px ui-monospace,Menlo,monospace}
+code,pre{font-family:ui-monospace,Menlo,monospace;font-size:13px} pre{background:#1f1f1f;color:#eee;padding:12px 14px;border-radius:8px;overflow-x:auto;white-space:pre-wrap}
+.fig{background:#fff;border:1px solid #e2e0da;border-radius:12px;padding:14px;margin:12px 0} .fig svg{width:100%;height:auto;display:block;margin:0 auto} .fig.keys svg{max-width:600px}
+.cap{font-weight:700;text-anchor:middle;font-family:-apple-system,sans-serif} .lab{font-size:10px;font-weight:700;text-anchor:middle}
+.kbd{font:600 10px ui-monospace,Menlo,monospace;fill:#555;text-anchor:middle} .plab{font-size:9px;letter-spacing:.08em;fill:#55585c;text-anchor:middle}
+.small{font-size:11px;fill:#55585c;text-anchor:start} .call{font-size:12px;font-weight:600} .side{font-size:10px;letter-spacing:.14em;fill:#55585c;text-anchor:middle}
+.rowlab{font-size:12px;font-weight:700;fill:#55585c}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:760px){.grid2{grid-template-columns:1fr} nav{columns:1}}
+.note{background:#fff8e6;border-left:4px solid var(--sh);padding:10px 14px;border-radius:6px;margin:12px 0}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;color:#fff;background:var(--acc)} .tag.y{background:var(--sh)} .tag.b{background:var(--euc)}
+ol li,ul li{margin:3px 0}
+@media print{body{background:#fff} .fig,table,nav{break-inside:avoid} h2{break-before:auto}}
+</style></head><body>
+<main>
+<h1>Dual Looper and Euclid Seq · Mengqi Wingie2</h1>
+<p class="sub">Instruction manual for Dual Looper and Euclid Seq, custom firmware for the Meng Qi Wingie2, and its emulator. Two delays that share one tempo, freeze into loops, drift against each other, and chop themselves into Euclidean rhythms.</p>
+<nav>
+<a href="#start">1. Quick start</a><a href="#panel">2. The panel</a><a href="#time">3. Time and the grid</a><a href="#hold">4. Hold (looping)</a>
+<a href="#shift">5. Mode + key functions</a><a href="#phase">6. Phasing (Reich)</a><a href="#euclid">7. Euclid mode</a><a href="#quality">8. Recording quality</a>
+<a href="#recipes">9. Recipes</a><a href="#emu">10. The emulator</a><a href="#flash">11. Flashing and restoring</a><a href="#ref">12. Quick reference</a>
+</nav>
+
+<h2 id="start">1. Quick start</h2>
+<ol>
+<li>Plug headphones into the output, set the <b>SOURCE</b> switch (up = line in, down = built-in mics) and raise <b>VOLUME</b> to about ¾. Raise it slowly the first time.</li>
+<li>Set <b>MIX</b> to the middle and <b>DECAY</b> to about half. Play something: you hear echoes 4 beats later (1.6 s at the default 150 bpm).</li>
+<li>Press a key on either keyboard to change that side's delay time: key 1 = 1 beat … key 12 = 12 beats.</li>
+<li><b>Tap MODE</b> on a side to <b>Hold</b>: what you just played becomes a loop that repeats forever. Tap again to go back to delay.</li>
+<li><b>Hold BOTH Mode buttons for 1 second</b> for Euclid mode: both loops get cut into 8 slices and played as rhythms. Same gesture to leave.</li>
+</ol>
+
+<h2 id="panel">2. The panel</h2>
+<p>Every control, as it is on the Wingie2. The computer key used in the emulator is in brackets. As in Meng Qi's layout, the <b>top row is the left loop</b> (worked with L.Mode) and the <b>bottom row is the right loop</b> (worked with R.Mode).</p>
+<div class="fig"><svg viewBox="0 0 1000 720" role="img" aria-label="Wingie2 front panel with every control labelled" xmlns="http://www.w3.org/2000/svg"><rect x="230" y="20" width="540" height="680" rx="22" fill="url(#alu)" stroke="#a9acaf"/>
+<defs><linearGradient id="alu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6e8ea"/><stop offset="1" stop-color="#c5c8cb"/></linearGradient><pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="3.5" cy="3.5" r="1.4" fill="#555"/></pattern></defs>
+<circle cx="280" cy="70" r="20" fill="url(#dots)" opacity=".6"/><text x="280" y="104" class="plab">L mic</text>
+<circle cx="720" cy="70" r="20" fill="url(#dots)" opacity=".6"/><text x="720" y="104" class="plab">R mic</text>
+<rect x="369" y="60" width="22" height="40" rx="11" fill="#9a9da1"/><rect x="372" y="63" width="16" height="16" rx="8" fill="#f4f4f4"/>
+<text x="380" y="54" class="plab">SOURCE</text><text x="398" y="74" class="small">LINE</text><text x="398" y="96" class="small">MIC</text>
+<text x="290" y="142" class="plab">L.OCTAVE</text><rect x="279" y="150" width="22" height="58" rx="11" fill="#9a9da1"/><rect x="282" y="171" width="16" height="16" rx="8" fill="#f4f4f4"/>
+<text x="306" y="162" class="small" text-anchor="start">+12</text>
+<text x="306" y="181" class="small" text-anchor="start">0</text>
+<text x="306" y="200" class="small" text-anchor="start">-12</text>
+<text x="380" y="142" class="plab">R.OCTAVE</text><rect x="369" y="150" width="22" height="58" rx="11" fill="#9a9da1"/><rect x="372" y="171" width="16" height="16" rx="8" fill="#f4f4f4"/>
+<text x="396" y="162" class="small" text-anchor="start">+12</text>
+<text x="396" y="181" class="small" text-anchor="start">0</text>
+<text x="396" y="200" class="small" text-anchor="start">-12</text>
+<text x="290" y="249" class="plab">L.MODE</text><circle cx="290" cy="275" r="18" fill="#eee" stroke="#9a9da1"/>
+<text x="380" y="249" class="plab">R.MODE</text><circle cx="380" cy="275" r="18" fill="#eee" stroke="#9a9da1"/>
+<text x="485" y="70" class="plab">MIX</text><rect x="482" y="80" width="6" height="190" rx="3" fill="#555"/><rect x="471" y="160" width="28" height="14" rx="3" fill="#f2f2f2" stroke="#777"/>
+<text x="560" y="70" class="plab">DECAY</text><rect x="557" y="80" width="6" height="190" rx="3" fill="#555"/><rect x="546" y="170" width="28" height="14" rx="3" fill="#f2f2f2" stroke="#777"/>
+<text x="635" y="70" class="plab">VOLUME</text><rect x="632" y="80" width="6" height="190" rx="3" fill="#555"/><rect x="621" y="180" width="28" height="14" rx="3" fill="#f2f2f2" stroke="#777"/>
+<circle cx="700" cy="300" r="7" fill="#a14bd8" stroke="#0003"/><text x="700" y="322" class="plab">L</text>
+<circle cx="730" cy="300" r="7" fill="#a14bd8" stroke="#0003"/><text x="730" y="322" class="plab">R</text>
+<text x="262" y="405" class="side" transform="rotate(-90 262 405)">LEFT</text>
+<g><circle cx="290" cy="423" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="290" y="427.68" class="cap" fill="#262626" font-size="13">1</text>
+<text x="290" y="455" class="kbd">Q</text>
+</g>
+<g><circle cx="321.0" cy="365" r="20" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="321.0" y="369.68" class="cap" fill="#fff" font-size="13">2</text>
+<text x="321.0" y="397" class="kbd">2</text>
+</g>
+<g><circle cx="352" cy="423" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="352" y="427.68" class="cap" fill="#262626" font-size="13">3</text>
+<text x="352" y="455" class="kbd">W</text>
+</g>
+<g><circle cx="383.0" cy="365" r="20" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="383.0" y="369.68" class="cap" fill="#fff" font-size="13">4</text>
+<text x="383.0" y="397" class="kbd">3</text>
+</g>
+<g><circle cx="414" cy="423" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="414" y="427.68" class="cap" fill="#262626" font-size="13">5</text>
+<text x="414" y="455" class="kbd">E</text>
+</g>
+<g><circle cx="476" cy="423" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="476" y="427.68" class="cap" fill="#262626" font-size="13">6</text>
+<text x="476" y="455" class="kbd">R</text>
+</g>
+<g><circle cx="507.0" cy="365" r="20" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="507.0" y="369.68" class="cap" fill="#fff" font-size="13">7</text>
+<text x="507.0" y="397" class="kbd">5</text>
+</g>
+<g><circle cx="538" cy="423" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="538" y="427.68" class="cap" fill="#262626" font-size="13">8</text>
+<text x="538" y="455" class="kbd">T</text>
+</g>
+<g><circle cx="569.0" cy="365" r="20" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="569.0" y="369.68" class="cap" fill="#fff" font-size="13">9</text>
+<text x="569.0" y="397" class="kbd">6</text>
+</g>
+<g><circle cx="600" cy="423" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="600" y="427.68" class="cap" fill="#262626" font-size="13">10</text>
+<text x="600" y="455" class="kbd">Y</text>
+</g>
+<g><circle cx="631.0" cy="365" r="20" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="631.0" y="369.68" class="cap" fill="#fff" font-size="13">11</text>
+<text x="631.0" y="397" class="kbd">7</text>
+</g>
+<g><circle cx="662" cy="423" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="662" y="427.68" class="cap" fill="#262626" font-size="13">12</text>
+<text x="662" y="455" class="kbd">U</text>
+</g>
+<text x="262" y="560" class="side" transform="rotate(-90 262 560)">RIGHT</text>
+<g><circle cx="290" cy="578" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="290" y="582.68" class="cap" fill="#262626" font-size="13">1</text>
+<text x="290" y="610" class="kbd">Z</text>
+</g>
+<g><circle cx="321.0" cy="520" r="20" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="321.0" y="524.68" class="cap" fill="#fff" font-size="13">2</text>
+<text x="321.0" y="552" class="kbd">S</text>
+</g>
+<g><circle cx="352" cy="578" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="352" y="582.68" class="cap" fill="#262626" font-size="13">3</text>
+<text x="352" y="610" class="kbd">X</text>
+</g>
+<g><circle cx="383.0" cy="520" r="20" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="383.0" y="524.68" class="cap" fill="#fff" font-size="13">4</text>
+<text x="383.0" y="552" class="kbd">D</text>
+</g>
+<g><circle cx="414" cy="578" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="414" y="582.68" class="cap" fill="#262626" font-size="13">5</text>
+<text x="414" y="610" class="kbd">C</text>
+</g>
+<g><circle cx="476" cy="578" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="476" y="582.68" class="cap" fill="#262626" font-size="13">6</text>
+<text x="476" y="610" class="kbd">V</text>
+</g>
+<g><circle cx="507.0" cy="520" r="20" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="507.0" y="524.68" class="cap" fill="#fff" font-size="13">7</text>
+<text x="507.0" y="552" class="kbd">G</text>
+</g>
+<g><circle cx="538" cy="578" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="538" y="582.68" class="cap" fill="#262626" font-size="13">8</text>
+<text x="538" y="610" class="kbd">B</text>
+</g>
+<g><circle cx="569.0" cy="520" r="20" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="569.0" y="524.68" class="cap" fill="#fff" font-size="13">9</text>
+<text x="569.0" y="552" class="kbd">H</text>
+</g>
+<g><circle cx="600" cy="578" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="600" y="582.68" class="cap" fill="#262626" font-size="13">10</text>
+<text x="600" y="610" class="kbd">N</text>
+</g>
+<g><circle cx="631.0" cy="520" r="20" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="631.0" y="524.68" class="cap" fill="#fff" font-size="13">11</text>
+<text x="631.0" y="552" class="kbd">J</text>
+</g>
+<g><circle cx="662" cy="578" r="20" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="662" y="582.68" class="cap" fill="#262626" font-size="13">12</text>
+<text x="662" y="610" class="kbd">M</text>
+</g>
+<line x1="380" y1="80" x2="206" y2="42" stroke="#c8553d" stroke-width="1"/><circle cx="380" cy="80" r="3" fill="#c8553d"/><text x="200" y="46" class="call" fill="#c8553d" text-anchor="end"><tspan x="200" dy="0">SOURCE: line in or the</tspan><tspan x="200" dy="13">built-in mics  [ I ]</tspan></text>
+<line x1="290" y1="180" x2="206" y2="136" stroke="#c8553d" stroke-width="1"/><circle cx="290" cy="180" r="3" fill="#c8553d"/><text x="200" y="140" class="call" fill="#c8553d" text-anchor="end"><tspan x="200" dy="0">OCTAVE (each side): transpose</tspan><tspan x="200" dy="13">-12 / 0 / +12  [ A/F ] [ K/L ]</tspan></text>
+<line x1="290" y1="275" x2="206" y2="226" stroke="#c8553d" stroke-width="1"/><circle cx="290" cy="275" r="3" fill="#c8553d"/><text x="200" y="230" class="call" fill="#c8553d" text-anchor="end"><tspan x="200" dy="0">MODE: tap = HOLD (L = top row,</tspan><tspan x="200" dy="13">R = bottom row)</tspan><tspan x="200" dy="13">hold = shift layer (yellow labels)</tspan><tspan x="200" dy="13">tap both = hold both together</tspan><tspan x="200" dy="13">hold both 1 s = EUCLID mode</tspan><tspan x="200" dy="13">[ 1 ] left   [ 0 ] right</tspan></text>
+<line x1="290" y1="423" x2="206" y2="416" stroke="#c8553d" stroke-width="1"/><circle cx="290" cy="423" r="3" fill="#c8553d"/><text x="200" y="420" class="call" fill="#c8553d" text-anchor="end"><tspan x="200" dy="0">Top row = LEFT loop (L.Mode)</tspan><tspan x="200" dy="13">key 1-12 = delay time in beats</tspan><tspan x="200" dy="13">(computer keys under each one)</tspan></text>
+<line x1="290" y1="578" x2="206" y2="576" stroke="#c8553d" stroke-width="1"/><circle cx="290" cy="578" r="3" fill="#c8553d"/><text x="200" y="580" class="call" fill="#c8553d" text-anchor="end"><tspan x="200" dy="0">Bottom row = RIGHT loop (R.Mode)</tspan><tspan x="200" dy="13">same layout</tspan></text>
+<line x1="485" y1="170" x2="794" y2="66" stroke="#c8553d" stroke-width="1"/><circle cx="485" cy="170" r="3" fill="#c8553d"/><text x="800" y="70" class="call" fill="#c8553d" text-anchor="start"><tspan x="800" dy="0">MIX: dry ↔ wet</tspan><tspan x="800" dy="13">(both full in the middle)</tspan></text>
+<line x1="560" y1="180" x2="794" y2="116" stroke="#c8553d" stroke-width="1"/><circle cx="560" cy="180" r="3" fill="#c8553d"/><text x="800" y="120" class="call" fill="#c8553d" text-anchor="start"><tspan x="800" dy="0">DECAY = FEEDBACK: 0-99 %,</tspan><tspan x="800" dy="13">flat 100 % zone near 88 %,</tspan><tspan x="800" dy="13">then up to 110 % (blooms)</tspan></text>
+<line x1="635" y1="190" x2="794" y2="181" stroke="#c8553d" stroke-width="1"/><circle cx="635" cy="190" r="3" fill="#c8553d"/><text x="800" y="185" class="call" fill="#c8553d" text-anchor="start"><tspan x="800" dy="0">VOLUME = DELAY FEED:</tspan><tspan x="800" dy="13">how much input is recorded</tspan><tspan x="800" dy="13">(dry sound untouched)</tspan></text>
+<line x1="715" y1="300" x2="794" y2="256" stroke="#c8553d" stroke-width="1"/><circle cx="715" cy="300" r="3" fill="#c8553d"/><text x="800" y="260" class="call" fill="#c8553d" text-anchor="start"><tspan x="800" dy="0">LEDs: white = delay</tspan><tspan x="800" dy="13">yellow = reverse</tspan><tspan x="800" dy="13">purple = Hold</tspan><tspan x="800" dy="13">flash = each repeat / Euclid hit</tspan><tspan x="800" dy="13">blink while Mode held = ping</tspan></text></svg></div>
+<table>
+<tr><th>Control</th><th>On the panel</th><th>What it does here</th><th>Emulator key</th></tr>
+<tr><td>Source switch</td><td>top left</td><td>Up = line input, down = built-in microphones</td><td><kbd>I</kbd></td></tr>
+<tr><td>L / R Octave</td><td>3-position switches</td><td>Transpose that side's loop or echoes: down = -12 (half speed), middle = normal, up = +12 (double speed)</td><td><kbd>A</kbd>/<kbd>F</kbd> &nbsp; <kbd>K</kbd>/<kbd>L</kbd></td></tr>
+<tr><td>L / R Mode</td><td>round buttons</td><td>Tap = Hold on/off (on release). Hold down = shift layer for that side's keys.</td><td><kbd>1</kbd> &nbsp; <kbd>0</kbd></td></tr>
+<tr><td>MIX fader</td><td>first fader</td><td>Dry ↔ wet. In the middle both are at full level.</td><td>mouse</td></tr>
+<tr><td>DECAY fader</td><td>second fader</td><td>Feedback: 0-99 %, a flat 100 % zone near 88 % of the travel (repeats never fade), above that up to 110 % (repeats grow, soft-limited)</td><td>mouse</td></tr>
+<tr><td>Mode + DECAY fader</td><td>hold a Mode, move the second fader</td><td>While that side is held: the loop's <b>start point</b>. Bottom = where you held it, top = the last 1/8 beat of the loop; it snaps to the 1/8-beat grid, acts at once and stays on the beat (status shows "start +2 3/8 beats"). Feedback doesn't move: it picks up again once the fader passes its old position. Releasing Mode after this doesn't toggle Hold.</td><td>hold the Mode key + mouse</td></tr>
+<tr><td>VOLUME fader</td><td>third fader</td><td>Delay feed: how loud the input is recorded into the delay. The dry signal is not affected. 82 % of the travel = 100 %.</td><td>mouse</td></tr>
+<tr><td>Keys</td><td>two 12-key rows</td><td>Delay time in beats (or Euclid controls in Euclid mode)</td><td>left (top row) <kbd>Q 2 W 3 E R 5 T 6 Y 7 U</kbd><br>right (bottom row) <kbd>Z S X D C V G B H N J M</kbd></td></tr>
+<tr><td>LEDs</td><td>right of the faders</td><td>White = delay, yellow = reverse, purple = Hold. Short flash on every repeat, loop or Euclid hit. While Mode is held, they blink the ping tempo.</td><td>–</td></tr>
+</table>
+<p>MIDI: notes on channel 1 press the left keys and notes on channel 2 press the right keys (C = key 1 … B = key 12, any octave).</p>
+
+<h2 id="time">3. Time and the grid</h2>
+<p>Both sides share one tempo, the <b>ping</b> (150 bpm when it starts). Each side's time is a whole number of beats of that ping, so the two sides always line up on the same grid, like the 4ms DLD.</p>
+<div class="fig keys"><svg viewBox="0 0 560 150" role="img" aria-label="Keys normally: delay time in beats" xmlns="http://www.w3.org/2000/svg"><g><circle cx="60" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="60" y="92.68" class="cap" fill="#262626" font-size="13">1</text>
+<text x="60" y="124" class="kbd">Q</text>
+</g>
+<g><circle cx="97.0" cy="30" r="24" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="97.0" y="34.68" class="cap" fill="#fff" font-size="13">2</text>
+<text x="97.0" y="66" class="kbd">2</text>
+</g>
+<g><circle cx="134" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="134" y="92.68" class="cap" fill="#262626" font-size="13">3</text>
+<text x="134" y="124" class="kbd">W</text>
+</g>
+<g><circle cx="171.0" cy="30" r="24" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="171.0" y="34.68" class="cap" fill="#fff" font-size="13">4</text>
+<text x="171.0" y="66" class="kbd">3</text>
+</g>
+<g><circle cx="208" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="208" y="92.68" class="cap" fill="#262626" font-size="13">5</text>
+<text x="208" y="124" class="kbd">E</text>
+</g>
+<g><circle cx="282" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="282" y="92.68" class="cap" fill="#262626" font-size="13">6</text>
+<text x="282" y="124" class="kbd">R</text>
+</g>
+<g><circle cx="319.0" cy="30" r="24" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="319.0" y="34.68" class="cap" fill="#fff" font-size="13">7</text>
+<text x="319.0" y="66" class="kbd">5</text>
+</g>
+<g><circle cx="356" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="356" y="92.68" class="cap" fill="#262626" font-size="13">8</text>
+<text x="356" y="124" class="kbd">T</text>
+</g>
+<g><circle cx="393.0" cy="30" r="24" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="393.0" y="34.68" class="cap" fill="#fff" font-size="13">9</text>
+<text x="393.0" y="66" class="kbd">6</text>
+</g>
+<g><circle cx="430" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="430" y="92.68" class="cap" fill="#262626" font-size="13">10</text>
+<text x="430" y="124" class="kbd">Y</text>
+</g>
+<g><circle cx="467.0" cy="30" r="24" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="467.0" y="34.68" class="cap" fill="#fff" font-size="13">11</text>
+<text x="467.0" y="66" class="kbd">7</text>
+</g>
+<g><circle cx="504" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="504" y="92.68" class="cap" fill="#262626" font-size="13">12</text>
+<text x="504" y="124" class="kbd">U</text>
+</g></svg></div>
+<ul>
+<li><b>Keys 1-12</b>: time in beats. The octave switch doesn't change the time: it transposes that side -12 / 0 / +12. In delay mode you can keep playing into the transposed loop (see REV).</li>
+<li><b>Set the ping</b>: hold either Mode and tap key 3 (D) twice. The time between the taps becomes the beat for <b>both</b> sides.</li>
+<li>The grid for shifting and randomising is <b>1/8 of a beat</b>.</li>
+<li>If a time needs more memory than a side has, it is capped (the emulator's status shows “memory full”). See <a href="#quality">quality</a> for the limits.</li>
+</ul>
+
+<h2 id="hold">4. Hold (looping)</h2>
+<div class="fig"><svg viewBox="0 0 640 128" role="img" aria-label="Hold freezes the last delay time into a loop" xmlns="http://www.w3.org/2000/svg"><text x="10" y="42" class="rowlab">input</text>
+<rect x="90" y="27" width="480" height="22" rx="4" fill="#ddd"/>
+<rect x="230" y="27" width="120" height="22" rx="4" fill="#9c89b8"/>
+<line x1="350" y1="18" x2="350" y2="100" stroke="#c8553d" stroke-dasharray="3 3"/><text x="355" y="18" class="small" fill="#c8553d">you tap Mode</text>
+<text x="10" y="86" class="rowlab">output</text>
+<rect x="350" y="71" width="117" height="22" rx="4" fill="#9c89b8"/>
+<rect x="470" y="71" width="117" height="22" rx="4" fill="#9c89b8"/>
+<text x="595" y="86" class="small">… forever</text>
+<text x="10" y="118" class="small">The last &lt;time&gt; before the tap becomes the loop. It repeats forever: nothing new is recorded and it never fades.</text></svg></div>
+<ul>
+<li><b>Tap Mode</b>: Hold on/off for that side. It acts on <b>release</b>, and is backdated so the loop ends exactly where you tapped.</li>
+<li><b>Tap both Modes together</b> (within 0.15 s): both sides hold (or release) on the same sample, so they start perfectly in sync.</li>
+<li>While held, nothing new is recorded and the loop never fades. DECAY does nothing while held. The live input still passes through dry, so turn MIX fully up to hear only the loops.</li>
+<li>Changing the time while held changes the loop length on the grid.</li>
+</ul>
+
+<h2 id="shift">5. Mode + key functions <span class="tag y">Mode held</span></h2>
+<p>Hold a side's Mode button and press a key on the <b>same side</b>. Releasing Mode after using a key does not toggle Hold.</p>
+<div class="fig keys"><svg viewBox="0 0 560 150" role="img" aria-label="Keys while Mode is held" xmlns="http://www.w3.org/2000/svg"><g><circle cx="60" cy="88" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="60" y="91.6" class="cap" fill="#fff" font-size="10">REV</text>
+<text x="60" y="124" class="kbd">Q</text>
+</g>
+<g><circle cx="97.0" cy="30" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="97.0" y="33.06" class="cap" fill="#fff" font-size="8.5">RND-AUTO</text>
+<text x="97.0" y="66" class="kbd">2</text>
+</g>
+<g><circle cx="134" cy="88" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="134" y="91.6" class="cap" fill="#fff" font-size="10">PING</text>
+<text x="134" y="124" class="kbd">W</text>
+</g>
+<g><circle cx="171.0" cy="30" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="171.0" y="33.06" class="cap" fill="#fff" font-size="8.5">CLEAR</text>
+<text x="171.0" y="66" class="kbd">3</text>
+</g>
+<g><circle cx="208" cy="88" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="208" y="91.06" class="cap" fill="#fff" font-size="8.5">&lt;GRID</text>
+<text x="208" y="124" class="kbd">E</text>
+</g>
+<g><circle cx="282" cy="88" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="282" y="91.06" class="cap" fill="#fff" font-size="8.5">GRID&gt;</text>
+<text x="282" y="124" class="kbd">R</text>
+</g>
+<g><circle cx="319.0" cy="30" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="319.0" y="33.6" class="cap" fill="#fff" font-size="10">SYNC</text>
+<text x="319.0" y="66" class="kbd">5</text>
+</g>
+<g><circle cx="356" cy="88" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="356" y="91.06" class="cap" fill="#fff" font-size="8.5">SLOWER</text>
+<text x="356" y="124" class="kbd">T</text>
+</g>
+<g><circle cx="393.0" cy="30" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="393.0" y="33.06" class="cap" fill="#fff" font-size="8.5">FASTER</text>
+<text x="393.0" y="66" class="kbd">6</text>
+</g>
+<g><circle cx="430" cy="88" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="430" y="91.6" class="cap" fill="#fff" font-size="10">RND</text>
+<text x="430" y="124" class="kbd">Y</text>
+</g>
+<g><circle cx="467.0" cy="30" r="24" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="467.0" y="34.68" class="cap" fill="#fff" font-size="13">–</text>
+<text x="467.0" y="66" class="kbd">7</text>
+</g>
+<g><circle cx="504" cy="88" r="24" fill="#a87400" stroke="#8d8f92" stroke-width="1"/>
+<text x="504" y="91.6" class="cap" fill="#fff" font-size="10">MONO</text>
+<text x="504" y="124" class="kbd">U</text>
+</g></svg></div>
+<table>
+<tr><th>Key</th><th>Label</th><th>What it does</th></tr>
+<tr><td>1 (C)</td><td>REV</td><td>Reverse playback (delay or loop). In delay mode the last &lt;time&gt; plays backwards like a tape loop and <b>keeps recording</b>: what you play is overdubbed onto the reversed loop every pass, in time, and older layers fade with Feedback. The same happens while the octave switch is at -12 or +12 (the old layers are transposed, new playing keeps its pitch). Uses no extra memory. Works in every quality.</td></tr>
+<tr><td>2 (C#)</td><td>RND-AUTO</td><td>On/off. Hold: a new random 1/8-beat start point every loop cycle. Euclid: every hit plays a random slice.</td></tr>
+<tr><td>3 (D)</td><td>PING L+R</td><td>Tap twice to set the shared tempo (from either side)</td></tr>
+<tr><td>4 (D#)</td><td>CLEAR</td><td>Erase this side's memory. Echoes stop at once; a held loop stays held but silent until you release it.</td></tr>
+<tr><td>5 / 6 (E / F)</td><td>&lt;GRID / GRID&gt;</td><td>Hold: move the loop's start point one 1/8 beat earlier / later. The loop's audio stays the same: the start point wraps around inside it (past the end it comes back to the beginning), so there is never a gap. Takes effect at once; the LED flashes.</td></tr>
+<tr><td>7 (F#)</td><td>SYNC L+R</td><td>Either Mode. Resets both loops so they line up and start together from where they were held: grid offsets (GRID, RND, fader start), phasing and RND-AUTO all go back to 0 on both sides. Loops held at different moments land on the same beat grid.</td></tr>
+<tr><td>8 / 9 (G / G#)</td><td>SLOWER / FASTER</td><td>Phasing (like turning the DLD's Time knob off the grid): this side's loop gets 0.5 % longer / shorter per press, up to ±12 %. Hold the key and it keeps going, like turning a knob. The status shows how many ms it slips per loop.</td></tr>
+<tr><td>10 (A)</td><td>RND</td><td>Hold: jump at once to a new random start point, on the 1/8-beat grid and on the beat. The loop plays on from there until you press it again.</td></tr>
+<tr><td>12 (B)</td><td>MONO L+R</td><td>Both sides record L+R mixed (shared setting), so they capture the same material</td></tr>
+</table>
+
+<h2 id="phase">6. Phasing (Steve Reich style)</h2>
+<div class="fig"><svg viewBox="0 0 640 138" role="img" aria-label="Phasing: the right loop drifts later each cycle" xmlns="http://www.w3.org/2000/svg"><text x="10" y="40" class="rowlab">left</text><text x="10" y="80" class="rowlab">right</text>
+<rect x="90" y="25" width="117" height="22" rx="4" fill="#81b29a"/>
+<rect x="90" y="65" width="124" height="22" rx="4" fill="#e07a5f" opacity=".9"/>
+<rect x="210" y="25" width="117" height="22" rx="4" fill="#81b29a"/>
+<rect x="217" y="65" width="124" height="22" rx="4" fill="#e07a5f" opacity=".9"/>
+<rect x="330" y="25" width="117" height="22" rx="4" fill="#81b29a"/>
+<rect x="344" y="65" width="124" height="22" rx="4" fill="#e07a5f" opacity=".9"/>
+<rect x="450" y="25" width="117" height="22" rx="4" fill="#81b29a"/>
+<rect x="471" y="65" width="124" height="22" rx="4" fill="#e07a5f" opacity=".9"/>
+<text x="10" y="112" class="small">Right Mode + SLOWER makes its loop 0.5 % longer per press (hold to keep turning): it slips further behind every cycle.</text>
+<text x="10" y="128" class="small">Mode + F# (SYNC) snaps both back in line, phasing at 0.</text></svg></div>
+<ol>
+<li>Mode + key 12 (MONO) so both sides record the same thing.</li>
+<li>Set both sides to the same time (e.g. key 4 on both).</li>
+<li>Play a phrase, then <b>tap both Modes together</b>: two identical loops, in sync.</li>
+<li>Hold the right Mode and press key 8 (G, SLOWER) once or twice, or hold it to turn further. The right loop drifts later every cycle: the phrase phases against itself. At 1 % on a 4-beat loop it slips 16 ms per loop, a full beat in about 25 loops.</li>
+<li>Right Mode + key 7 (SYNC) snaps it back.</li>
+</ol>
+
+<h2 id="euclid">7. Euclid mode <span class="tag b">both Modes 1 s</span></h2>
+<p><b>Hold both Mode buttons for 1 second</b> without pressing a key. Both sides hold (if they weren't already), and each loop is cut into <b>8 equal slices</b>. An 8-step Euclidean rhythm plays them, one step per slice, so the rhythm sits on the loop's own grid. Each side has its own rhythm. Hold both for 1 second again to leave; the loops stay held and play straight.</p>
+<div class="fig"><svg viewBox="0 0 640 232" role="img" aria-label="Euclid mode: a loop cut into 8 slices, played by a 3-hit rhythm, shuffled, and tied" xmlns="http://www.w3.org/2000/svg"><text x="10" y="42" class="rowlab">loop</text>
+<rect x="90" y="25" width="58" height="26" rx="4" fill="#e07a5f"/><text x="119.0" y="43" class="cap" fill="#fff" font-size="12">1</text>
+<rect x="152" y="25" width="58" height="26" rx="4" fill="#f2cc8f"/><text x="181.0" y="43" class="cap" fill="#fff" font-size="12">2</text>
+<rect x="214" y="25" width="58" height="26" rx="4" fill="#81b29a"/><text x="243.0" y="43" class="cap" fill="#fff" font-size="12">3</text>
+<rect x="276" y="25" width="58" height="26" rx="4" fill="#3d405b"/><text x="305.0" y="43" class="cap" fill="#fff" font-size="12">4</text>
+<rect x="338" y="25" width="58" height="26" rx="4" fill="#9c89b8"/><text x="367.0" y="43" class="cap" fill="#fff" font-size="12">5</text>
+<rect x="400" y="25" width="58" height="26" rx="4" fill="#f0a6ca"/><text x="429.0" y="43" class="cap" fill="#fff" font-size="12">6</text>
+<rect x="462" y="25" width="58" height="26" rx="4" fill="#b8bedd"/><text x="491.0" y="43" class="cap" fill="#fff" font-size="12">7</text>
+<rect x="524" y="25" width="58" height="26" rx="4" fill="#5fa8d3"/><text x="553.0" y="43" class="cap" fill="#fff" font-size="12">8</text>
+<text x="10" y="92" class="rowlab">E(3,8)</text>
+<rect x="90" y="75" width="58" height="26" rx="4" fill="#e07a5f" stroke="#ccc"/><text x="119.0" y="93" class="cap" fill="#fff" font-size="12">1</text>
+<rect x="152" y="75" width="58" height="26" rx="4" fill="#ececec" stroke="#ccc"/><text x="181.0" y="93" class="cap" fill="#999" font-size="12">rest</text>
+<rect x="214" y="75" width="58" height="26" rx="4" fill="#ececec" stroke="#ccc"/><text x="243.0" y="93" class="cap" fill="#999" font-size="12">rest</text>
+<rect x="276" y="75" width="58" height="26" rx="4" fill="#3d405b" stroke="#ccc"/><text x="305.0" y="93" class="cap" fill="#fff" font-size="12">4</text>
+<rect x="338" y="75" width="58" height="26" rx="4" fill="#ececec" stroke="#ccc"/><text x="367.0" y="93" class="cap" fill="#999" font-size="12">rest</text>
+<rect x="400" y="75" width="58" height="26" rx="4" fill="#ececec" stroke="#ccc"/><text x="429.0" y="93" class="cap" fill="#999" font-size="12">rest</text>
+<rect x="462" y="75" width="58" height="26" rx="4" fill="#b8bedd" stroke="#ccc"/><text x="491.0" y="93" class="cap" fill="#fff" font-size="12">7</text>
+<rect x="524" y="75" width="58" height="26" rx="4" fill="#ececec" stroke="#ccc"/><text x="553.0" y="93" class="cap" fill="#999" font-size="12">rest</text>
+<text x="10" y="142" class="rowlab">+ SHUF</text>
+<rect x="90" y="125" width="58" height="26" rx="4" fill="#f0a6ca" stroke="#ccc"/><text x="119.0" y="143" class="cap" fill="#fff" font-size="12">6</text>
+<rect x="152" y="125" width="58" height="26" rx="4" fill="#ececec" stroke="#ccc"/><text x="181.0" y="143" class="cap" fill="#999" font-size="12">rest</text>
+<rect x="214" y="125" width="58" height="26" rx="4" fill="#ececec" stroke="#ccc"/><text x="243.0" y="143" class="cap" fill="#999" font-size="12">rest</text>
+<rect x="276" y="125" width="58" height="26" rx="4" fill="#e07a5f" stroke="#ccc"/><text x="305.0" y="143" class="cap" fill="#fff" font-size="12">1</text>
+<rect x="338" y="125" width="58" height="26" rx="4" fill="#ececec" stroke="#ccc"/><text x="367.0" y="143" class="cap" fill="#999" font-size="12">rest</text>
+<rect x="400" y="125" width="58" height="26" rx="4" fill="#ececec" stroke="#ccc"/><text x="429.0" y="143" class="cap" fill="#999" font-size="12">rest</text>
+<rect x="462" y="125" width="58" height="26" rx="4" fill="#f2cc8f" stroke="#ccc"/><text x="491.0" y="143" class="cap" fill="#fff" font-size="12">2</text>
+<rect x="524" y="125" width="58" height="26" rx="4" fill="#ececec" stroke="#ccc"/><text x="553.0" y="143" class="cap" fill="#999" font-size="12">rest</text>
+<text x="10" y="192" class="rowlab">+ TIE</text>
+<rect x="90" y="175" width="58" height="26" rx="4" fill="#f0a6ca" opacity="1"/><text x="119.0" y="193" class="cap" fill="#fff" font-size="12">6</text>
+<rect x="152" y="175" width="58" height="26" rx="4" fill="#f0a6ca" opacity="0.55"/><text x="181.0" y="193" class="cap" fill="#fff" font-size="12">…</text>
+<rect x="214" y="175" width="58" height="26" rx="4" fill="#f0a6ca" opacity="0.55"/><text x="243.0" y="193" class="cap" fill="#fff" font-size="12">…</text>
+<rect x="276" y="175" width="58" height="26" rx="4" fill="#e07a5f" opacity="1"/><text x="305.0" y="193" class="cap" fill="#fff" font-size="12">1</text>
+<rect x="338" y="175" width="58" height="26" rx="4" fill="#e07a5f" opacity="0.55"/><text x="367.0" y="193" class="cap" fill="#fff" font-size="12">…</text>
+<rect x="400" y="175" width="58" height="26" rx="4" fill="#e07a5f" opacity="0.55"/><text x="429.0" y="193" class="cap" fill="#fff" font-size="12">…</text>
+<rect x="462" y="175" width="58" height="26" rx="4" fill="#f2cc8f" opacity="1"/><text x="491.0" y="193" class="cap" fill="#fff" font-size="12">2</text>
+<rect x="524" y="175" width="58" height="26" rx="4" fill="#f2cc8f" opacity="0.55"/><text x="553.0" y="193" class="cap" fill="#fff" font-size="12">…</text>
+<text x="90" y="222" class="small" text-anchor="start">one step = 1/8 of the loop; the rhythm repeats every loop</text></svg></div>
+<div class="fig keys"><svg viewBox="0 0 560 150" role="img" aria-label="Keys in Euclid mode" xmlns="http://www.w3.org/2000/svg"><g><circle cx="60" cy="88" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="60" y="92.68" class="cap" fill="#fff" font-size="13">1</text>
+<text x="60" y="124" class="kbd">Q</text>
+</g>
+<g><circle cx="97.0" cy="30" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="97.0" y="34.68" class="cap" fill="#fff" font-size="13">2</text>
+<text x="97.0" y="66" class="kbd">2</text>
+</g>
+<g><circle cx="134" cy="88" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="134" y="92.68" class="cap" fill="#fff" font-size="13">3</text>
+<text x="134" y="124" class="kbd">W</text>
+</g>
+<g><circle cx="171.0" cy="30" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="171.0" y="34.68" class="cap" fill="#fff" font-size="13">4</text>
+<text x="171.0" y="66" class="kbd">3</text>
+</g>
+<g><circle cx="208" cy="88" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="208" y="92.68" class="cap" fill="#fff" font-size="13">5</text>
+<text x="208" y="124" class="kbd">E</text>
+</g>
+<g><circle cx="282" cy="88" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="282" y="92.68" class="cap" fill="#fff" font-size="13">6</text>
+<text x="282" y="124" class="kbd">R</text>
+</g>
+<g><circle cx="319.0" cy="30" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="319.0" y="34.68" class="cap" fill="#fff" font-size="13">7</text>
+<text x="319.0" y="66" class="kbd">5</text>
+</g>
+<g><circle cx="356" cy="88" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="356" y="92.68" class="cap" fill="#fff" font-size="13">8</text>
+<text x="356" y="124" class="kbd">T</text>
+</g>
+<g><circle cx="393.0" cy="30" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="393.0" y="33.6" class="cap" fill="#fff" font-size="10">ROT</text>
+<text x="393.0" y="66" class="kbd">6</text>
+</g>
+<g><circle cx="430" cy="88" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="430" y="91.6" class="cap" fill="#fff" font-size="10">SHUF</text>
+<text x="430" y="124" class="kbd">Y</text>
+</g>
+<g><circle cx="467.0" cy="30" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="467.0" y="33.06" class="cap" fill="#fff" font-size="8.5">ORDER</text>
+<text x="467.0" y="66" class="kbd">7</text>
+</g>
+<g><circle cx="504" cy="88" r="24" fill="#3d6fb6" stroke="#8d8f92" stroke-width="1"/>
+<text x="504" y="91.6" class="cap" fill="#fff" font-size="10">TIE</text>
+<text x="504" y="124" class="kbd">U</text>
+</g></svg></div>
+<table>
+<tr><th>Key (no Mode)</th><th>What it does</th></tr>
+<tr><td>1-8 (C to G)</td><td>Number of hits spread evenly over the 8 steps. 8 = the loop plays straight through. 3 = the classic x..x..x. rhythm.</td></tr>
+<tr><td>9 (G#) ROT</td><td>Rotate the rhythm one step</td></tr>
+<tr><td>10 (A) SHUF</td><td>Play the slices in a random order (kept until you change it)</td></tr>
+<tr><td>11 (A#) ORDER</td><td>Slices back in order, rotation reset</td></tr>
+<tr><td>12 (B) TIE</td><td>Rests let the last slice ring on instead of muting</td></tr>
+</table>
+<ul>
+<li>Mode + keys still work: REV plays each slice backwards, RND-AUTO picks a random slice on every hit, and the phasing keys drift the two rhythms apart.</li>
+<li>Tap a Mode to release that side and record something new; tap it again and the new loop is chopped.</li>
+<li>In Euclid mode the keys no longer set the time; the octave switch still transposes (at -12 the loop and its steps run at half speed).</li>
+<li>Different hit counts on the two sides (e.g. 3 and 5) make polyrhythms from the same material.</li>
+</ul>
+
+<h2 id="quality">8. Recording quality</h2>
+<p>Hold <b>both</b> Mode buttons and press one of the first five keys of the <b>top row</b> (left loop). This clears both memories.</p>
+<div class="fig keys"><svg viewBox="0 0 560 150" role="img" aria-label="Both Modes held: quality on the left keys" xmlns="http://www.w3.org/2000/svg"><g><circle cx="60" cy="88" r="24" fill="#c8553d" stroke="#8d8f92" stroke-width="1"/>
+<text x="60" y="91.06" class="cap" fill="#fff" font-size="8.5">22k 8b</text>
+<text x="60" y="124" class="kbd">Q</text>
+</g>
+<g><circle cx="97.0" cy="30" r="24" fill="#c8553d" stroke="#8d8f92" stroke-width="1"/>
+<text x="97.0" y="33.06" class="cap" fill="#fff" font-size="8.5">11k 8b</text>
+<text x="97.0" y="66" class="kbd">2</text>
+</g>
+<g><circle cx="134" cy="88" r="24" fill="#c8553d" stroke="#8d8f92" stroke-width="1"/>
+<text x="134" y="91.06" class="cap" fill="#fff" font-size="8.5">8.8k 8b</text>
+<text x="134" y="124" class="kbd">W</text>
+</g>
+<g><circle cx="171.0" cy="30" r="24" fill="#c8553d" stroke="#8d8f92" stroke-width="1"/>
+<text x="171.0" y="33.06" class="cap" fill="#fff" font-size="8.5">22k 4b</text>
+<text x="171.0" y="66" class="kbd">3</text>
+</g>
+<g><circle cx="208" cy="88" r="24" fill="#c8553d" stroke="#8d8f92" stroke-width="1"/>
+<text x="208" y="91.06" class="cap" fill="#fff" font-size="8.5">11k 4b</text>
+<text x="208" y="124" class="kbd">E</text>
+</g>
+<g opacity="0.35"><circle cx="282" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="282" y="92.68" class="cap" fill="#262626" font-size="13"></text>
+<text x="282" y="124" class="kbd">R</text>
+</g>
+<g opacity="0.35"><circle cx="319.0" cy="30" r="24" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="319.0" y="34.68" class="cap" fill="#fff" font-size="13"></text>
+<text x="319.0" y="66" class="kbd">5</text>
+</g>
+<g opacity="0.35"><circle cx="356" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="356" y="92.68" class="cap" fill="#262626" font-size="13"></text>
+<text x="356" y="124" class="kbd">T</text>
+</g>
+<g opacity="0.35"><circle cx="393.0" cy="30" r="24" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="393.0" y="34.68" class="cap" fill="#fff" font-size="13"></text>
+<text x="393.0" y="66" class="kbd">6</text>
+</g>
+<g opacity="0.35"><circle cx="430" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="430" y="92.68" class="cap" fill="#262626" font-size="13"></text>
+<text x="430" y="124" class="kbd">Y</text>
+</g>
+<g opacity="0.35"><circle cx="467.0" cy="30" r="24" fill="#1e1e1e" stroke="#8d8f92" stroke-width="1"/>
+<text x="467.0" y="34.68" class="cap" fill="#fff" font-size="13"></text>
+<text x="467.0" y="66" class="kbd">7</text>
+</g>
+<g opacity="0.35"><circle cx="504" cy="88" r="24" fill="#fbfbfb" stroke="#8d8f92" stroke-width="1"/>
+<text x="504" y="92.68" class="cap" fill="#262626" font-size="13"></text>
+<text x="504" y="124" class="kbd">U</text>
+</g></svg></div>
+<table>
+<tr><th>Left key</th><th>Quality</th><th>Max per side on this Wingie2 (136 KB)</th></tr>
+<tr><td>1 (C)</td><td>22 kHz 8-bit (default, best for short loops)</td><td>3.0 s</td></tr>
+<tr><td>2 (C#)</td><td>11 kHz 8-bit</td><td>5.9 s</td></tr>
+<tr><td>3 (D)</td><td>8.8 kHz 8-bit</td><td>7.4 s</td></tr>
+<tr><td>4 (D#)</td><td>22 kHz 4-bit ADPCM</td><td>5.3 s</td></tr>
+<tr><td>5 (E)</td><td>11 kHz 4-bit ADPCM (longest)</td><td>10.5 s</td></tr>
+</table>
+<div class="note">The three both-Mode gestures don't clash: a <b>quick tap</b> of both = hold both; both held + a <b>key</b> = quality; both held <b>1 second</b> with no key = Euclid mode.</div>
+
+<h2 id="recipes">9. Recipes</h2>
+<h3>Infinite drone bed</h3><p>DECAY in the 100 % zone, MIX at ¾. Play a chord, let it build, then tap Mode to hold it. Play over it with MIX lowered.</p>
+<h3>Polyrhythmic delay</h3><p>Left key 4, right key 3 (4 against 3 beats). DECAY around 60 %. Play short notes.</p>
+<h3>Shifting loop</h3><p>Hold a loop, then Mode + 2 (C#, RND-AUTO): every cycle starts at a different 1/8-beat step, always on the grid.</p>
+<h3>Chopped break</h3><p>Hold a drum loop, hold both Modes 1 s, press 5 (5 hits), then SHUF a few times until it grooves. TIE on for a smoother feel.</p>
+<h3>Slow Reich drift on a rhythm</h3><p>In Euclid mode, set the same material and hits on both sides, then hold SLOWER on one side for a moment.</p>
+
+<h2 id="emu">10. The emulator</h2>
+<p>Run <code>tools/run_emulator.sh</code> in the project folder; it opens the page in your browser. Click <b>Start audio</b>. The page is laid out like the panel above, with the same labels and the computer keys under each control. Hold a Mode key (<kbd>1</kbd> or <kbd>0</kbd>) and the yellow labels on that keyboard light up. In Euclid mode the keys turn gold, show their Euclid functions, and an EUCLID badge appears.</p>
+<p>The LINE/MIC switch picks a built-in test source (pattern, sine tones or an audio file) or your computer's mic (use headphones). The RAM box is set to 136 KB, the amount this Wingie2 reports, so loop limits match the hardware.</p>
+
+<h2 id="flash">11. Flashing and restoring</h2>
+<p>In Terminal, from the project folder (<code>~/Desktop/Software/Mengqi_wingie2</code>):</p>
+<pre>brew install esptool                       # once
+ls /dev/cu.*                               # plug the Wingie2 in; find usbserial-…
+PORT=/dev/cu.usbserial-210                 # your port
+cd dist
+esptool --chip esp32 --port $PORT --baud 115200 read-flash 0 0x400000 wingie2-stock-backup.bin   # backup, ~6 min
+esptool --chip esp32 --port $PORT --baud 460800 write-flash --flash-mode dio --flash-freq 80m --flash-size 4MB \
+  0x1000 bootloader.bin 0x8000 partitions.bin 0xe000 boot_app0.bin 0x10000 Wingie2App.bin</pre>
+<p>Check it is running (type <code>info</code> or <code>status</code>, quit with Ctrl-]):</p>
+<pre>$(brew --prefix esptool)/libexec/bin/python -m serial.tools.miniterm --rts 0 --dtr 0 $PORT 115200</pre>
+<p><b>Back to the stock firmware</b>: Meng Qi's web flasher at <a href="https://wingie.wingpinger.com">wingie.wingpinger.com</a>, or write your backup: <code>esptool --chip esp32 --port $PORT write-flash 0 wingie2-stock-backup.bin</code>. Nothing is written at 0x9000, where the stock firmware keeps its saved settings.</p>
+<p>After changing the code: <code>tests/run_tests.sh</code>, then <code>tools/build_firmware.sh $PORT</code> (arduino-cli, ESP32 core 2.0.4).</p>
+
+<h2 id="ref">12. Quick reference</h2>
+<table>
+<tr><th>Do this</th><th>Get this</th></tr>
+<tr><td>Key</td><td>Time 1-12 beats (Euclid: hits / ROT / SHUF / ORDER / TIE)</td></tr>
+<tr><td>Octave switch</td><td>Transpose -12 · 0 · +12</td></tr>
+<tr><td>Tap Mode</td><td>Hold on/off (that side)</td></tr>
+<tr><td>Tap both Modes</td><td>Hold on/off, both sides on the same sample</td></tr>
+<tr><td>Mode + key</td><td>REV · RND-AUTO · PING · CLEAR · &lt;GRID · GRID&gt; · SYNC · SLOWER · FASTER · RND · – · MONO</td></tr>
+<tr><td>Both Modes + left key 1-5</td><td>Recording quality (clears memory)</td></tr>
+<tr><td>Both Modes held 1 s</td><td>Euclid mode on/off</td></tr>
+<tr><td>MIX · DECAY · VOLUME</td><td>Dry/wet · Feedback · Delay feed</td></tr>
+</table>
+<p class="sub" style="margin-top:30px">Based on the 4ms Dual Looping Delay idea, running on Meng Qi's Wingie2 hardware. Firmware and emulator: Mengqi_wingie2 project, December 2026.</p>
+</main>
+</body></html>
