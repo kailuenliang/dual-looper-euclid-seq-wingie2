@@ -3,7 +3,8 @@
 Custom firmware for the [Meng Qi Wingie2](https://github.com/mengqimusic/Wingie2): two delays
 that share one tempo, freeze into loops, drift against each other (Reich-style phasing), overdub
 in reverse or transposed, and chop themselves into Euclidean rhythms. It is modelled on the
-4ms Dual Looping Delay.
+4ms Dual Looping Delay. A third mode, **Recursive Feedback**, turns each side into a Jaap Vink
+style self-regulating feedback loop (delay, ring mod, reverb, VCA).
 
 It comes with a **browser emulator** laid out like the real panel, so you can try every change
 before you flash it, and an illustrated **[instruction manual](docs/manual.html)**
@@ -15,7 +16,7 @@ before you flash it, and an illustrated **[instruction manual](docs/manual.html)
 
 | folder | what's in it |
 |---|---|
-| `apps/dld/` | the Dual Looping Delay (all the musical behaviour) |
+| `apps/dld/` | the Dual Looping Delay (all the musical behaviour); `recursive.h` = the Recursive Feedback loop |
 | `apps/looper/` | a simpler record/overdub looper (pick the app in `apps/app_select.h`) |
 | `core/` | shared building blocks: panel/app contract, sample memory (8-bit µ-law, 4-bit ADPCM) |
 | `emulator/` | the browser emulator (WebAssembly + Web Audio) |
@@ -23,7 +24,7 @@ before you flash it, and an illustrated **[instruction manual](docs/manual.html)
 | `dist/` | ready-to-flash firmware images |
 | `tests/` | host tests: run the app off-line, check behaviour, render WAV files |
 | `docs/` | instruction manual, hardware notes, screenshots |
-| `tools/` | scripts: emulator, firmware build, manual generator |
+| `tools/` | scripts: emulator, firmware build, manual generator, OSC bridge for video software |
 
 The same C++ app runs unchanged in all three places: emulator, tests, and the Wingie2.
 
@@ -43,11 +44,12 @@ The **bottom** rows are the **right** loop, worked with **R.Mode**, as in Meng Q
 | keys C … B | delay time = 1 … 12 beats of the shared tempo |
 | tap **Mode** | Hold on / off: freeze the last *time* into a loop that repeats forever, nothing new recorded, no fade |
 | tap **both Modes** together | hold or release both sides on the same sample |
-| hold **both Modes** 1 s | Euclid mode on / off (see below) |
+| hold **both Modes** 1 s | Dual Looper ↔ Euclid (from Recursive: back to the Dual Looper) |
+| hold **both Modes** + right **B** | Recursive Feedback on / off (see below) |
 | **Octave** switch | transpose that side: -12 (half speed) / 0 / +12 (double speed) |
 | **Mix** fader | dry ↔ wet (both full in the middle) |
 | **Decay** fader | feedback: 0–99 %, a flat 100 % zone around 88 % of the travel, above that up to 110 % |
-| hold **Mode** + move **Decay** | (held loop) start point of the loop, on the 1/8-beat grid. Feedback doesn't move; it picks up again once the fader passes its old position |
+| hold **Mode** + move **Decay** | (held loop) slide the loop back through older recorded audio, same length: top = the loop as you held it, bottom = the oldest audio still in memory (never silence), in 1/8-beat steps, on the beat. Feedback doesn't move; it picks up again once the fader passes its old position |
 | **Volume** fader | delay feed: how loud the input is recorded (the dry sound is untouched) |
 
 Hold a side's **Mode** and press a key in that side's rows:
@@ -99,9 +101,47 @@ played by an 8-step Euclidean rhythm. The plain keys change meaning:
 
 Mode + keys still work (REV plays slices backwards, RND-AUTO picks a random slice per hit,
 phasing drifts the two rhythms apart). Tap a Mode to record new material, tap again to chop it.
-Hold both 1 s again to leave.
+Hold both 1 s again to go back to the Dual Looper (the loops stay held and play straight).
 
 **You can see Euclid mode on the LEDs:** they flicker yellow when it turns on or off, then light **yellow on every hit and go off on rests**, so you see the rhythm. A side you released to sample something new blinks white fast; it records clean (no old echoes mixed in), and tapping Mode again chops it.
+
+### Recursive Feedback mode
+
+Hold both Mode buttons and press the **B key on the bottom (right) row**: a deliberate
+combo, so you never land here by accident. Each side becomes its own feedback
+loop after Jaap Vink's patch: **delay → ring mod → reverb → VCA → back into the delay**. An
+envelope follower turns the VCA down as the loop gets louder (a compressor inside the loop), so
+it regulates itself instead of screaming. Each time the loop swells, a comparator and sample and
+hold retune the ring mod carrier to a new, free pitch (up to an octave either way). The status line shows the loop gain; after
+Mode + fader moves, a fader picks its old value up again as soon as it reaches or crosses it.
+Ring mod,
+reverb and compression can be set per side (Mode + fader / Mode + E). The loop runs
+at 22 kHz in 16-bit, in the same memory as the looper. Hold both 1 s (or the same combo
+again) to go back to the Dual Looper.
+
+| control | Recursive Feedback |
+|---|---|
+| key | carrier pitch (C4 … B4) |
+| octave switch | carrier -12 / 0 / +12 |
+| tap Mode | CLOSE INPUT: the loop plays on its own (tap both = both sides) |
+| MIX | dry input / loop |
+| DECAY (middle) | loop gain: low dies away, high keeps going |
+| VOLUME (third) | how much of the input comes in |
+| Mode + middle fader | delay time on the 1/8-beat grid (loop gain stays put until the fader passes it again) |
+| Mode + MIX fader | ring mod amount: bottom = plain echo, top = full ring mod every pass (starts at 50%) |
+| Mode + third fader | reverb amount in the loop (starts at 60%) |
+| Mode + E | COMP: compression light → medium → hard → max (starts at medium) |
+| Mode + C | PLAY: loop on/off (off = LED off) |
+| Mode + D# | CLEAR: silence the loop |
+| Mode + A | RND: retune the carrier now |
+| Mode + B | MONO L+R |
+
+**Starts fresh:** entering Recursive Feedback erases the looper's loops, and all of the memory
+becomes the delay (up to about 1.5 s per side). Going back to the Dual Looper starts fresh too: the
+recursive sound fades out over 1.5 s, then the looper starts recording.
+
+**LEDs:** they flicker purple on entering, then yellow = running, white = the compressor is
+working hard, short white blink = retune, off = stopped, purple while you hold Mode.
 
 ### Recipe: Reich phasing
 
@@ -160,10 +200,74 @@ esptool --chip esp32 --port $PORT --baud 460800 write-flash 0x10000 Wingie2App.b
 $(brew --prefix esptool)/libexec/bin/python -m serial.tools.miniterm --rts 0 --dtr 0 $PORT 115200
 ```
 Commands: `info` (RAM, audio CPU, rejected expander reads), `status` (both sides),
-`log on` / `log off` (print every Mode button press, to spot a flaky contact). Plain `screen`
+`log on` / `log off` (print every key, Mode button, switch and MIDI note as it is read, to spot
+phantom presses or a flaky contact; on by default),
+`osc on` / `osc off` (see below). Plain `screen`
 shows garbage because it toggles the reset lines.
 
 **MIDI in:** notes on channel 1 press the left keys, channel 2 the right keys.
+
+## Controlling video software (OSC)
+
+The Wingie2 has no MIDI out (the MIDI jack is input only), but it can stream everything it
+does as OSC over the USB cable. A small bridge on the Mac passes it to TouchDesigner (or Max,
+Resolume, Processing, anything that receives OSC over UDP).
+
+```
+PORT=/dev/cu.usbserial-10   # ls /dev/cu.usbserial-*
+$(brew --prefix esptool)/libexec/bin/python tools/wingie_osc_bridge.py                  # -> udp 127.0.0.1:7000
+$(brew --prefix esptool)/libexec/bin/python tools/wingie_osc_bridge.py $PORT --print    # also show every message
+```
+
+The bridge finds the port by itself (or give it one), waits while the Wingie2 is unplugged and
+reconnects after an unplug or reboot. It switches the stream on (`osc on`), prints the console
+text, and lets you type console commands. Ctrl-C quits. It holds the serial port, so close
+miniterm first, and stop the bridge before flashing. Nothing is sent until a bridge asks for it.
+
+**Always on:** run it in the background at every login instead, so TouchDesigner just works
+whenever the Wingie2 is plugged in:
+
+```
+bash tools/osc_bridge_autostart.sh install     # once (run again after updating the bridge)
+bash tools/osc_bridge_autostart.sh stop        # before flashing or using miniterm
+bash tools/osc_bridge_autostart.sh start       # afterwards
+bash tools/osc_bridge_autostart.sh log         # watch the console live: keys, switches, MIDI notes
+bash tools/osc_bridge_autostart.sh uninstall
+```
+
+**Console log:** every console line (each key, Mode press, switch and MIDI note the Wingie2 reads)
+is saved with the time in `~/Library/Logs/wingie2_console.log`; the last hour is kept. If
+something odd happens, save the last 10 minutes to the Desktop:
+
+```
+$(brew --prefix esptool)/libexec/bin/python tools/wingie_osc_bridge.py --last 10 > ~/Desktop/wingie_log.txt
+```
+
+**In TouchDesigner:** add an **OSC In CHOP**, set *Network Port* to 7000 and leave *Local Address*
+empty (or 127.0.0.1): one channel per control appears. For the status text, add an **OSC In DAT** on the same port (or on another port: run
+the bridge with `--port 7001`).
+
+| address | value | when |
+|---|---|---|
+| `/wingie/L/key/C` … `/wingie/L/key/B` (`Cs` = C#, …), same with `R` | 1 pressed, 0 released | on change |
+| `/wingie/L/mode`, `/wingie/R/mode` | 1 held, 0 released | on change |
+| `/wingie/L/oct`, `/wingie/R/oct` | -1, 0, 1 | on change |
+| `/wingie/fader/mix`, `/wingie/fader/decay`, `/wingie/fader/volume` | 0..1 | when moved, up to 50/s |
+| `/wingie/source` | 0 mic, 1 line | on change |
+| `/wingie/appmode` | 0 Dual Looper, 1 Euclid, 2 Recursive | on change |
+| `/wingie/L/led`, `/wingie/R/led` | 0 red, 1 purple, 2 yellow, 3 white | on change |
+| `/wingie/L/in`, `/wingie/R/in`, `/wingie/L/out`, `/wingie/R/out` | peak level 0..1 | 30/s |
+| `/wingie/L/pos`, `/wingie/R/pos` | loop position 0..1 (the progress bar) | 30/s |
+| `/wingie/L/status`, `/wingie/R/status` | the status text (string) | 2/s |
+| `/wingie/L/step`, `/wingie/R/step` | Euclid step 0..7 (-1 = not in Euclid) | on change |
+| `/wingie/L/chop`, `/wingie/R/chop` | the loop slice that is playing, 0..1 (slice 0 = 0, slice 7 = 1; holds its value during rests) | on change |
+| `/wingie/L/chopnum`, `/wingie/R/chopnum` | the same as a number 0..7, -1 = rest | on change |
+| `/wingie/L/hit`, `/wingie/R/hit` | 1 while a slice plays, 0 on a rest | on change |
+
+Keys and Mode are sent as raw presses, so Mode + key shows up as `mode 1` then the key.
+`--raw` forwards the Wingie2's compact messages instead (`/wingie/key side key state`,
+`/wingie/frame inL inR outL outR posL posR`, `/wingie/seq side step slice`, …). On the cable the messages are SLIP-framed OSC
+at 115200 baud; the console commands `osc on` / `osc off` switch them.
 
 ## Building from source
 

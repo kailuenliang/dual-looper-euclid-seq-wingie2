@@ -212,8 +212,14 @@ class Looper {
   static const char *help() { return "Mode: record, play, overdub. Hold Mode 1 s to clear. Octave switch = speed."; }
   static const char *modeLabel() { return "REC / PLAY / DUB  |  hold 1 s: clear"; }
   static const char *bothModeLabel() { return ""; }
-  static const char *altLabel(int k) { return keyLabel(k); }
-  bool altActive() const { return false; }
+  static int altCount() { return 0; }
+  static const char *altName(int) { return ""; }
+  static const char *altLabel(int, int k) { return keyLabel(k); }
+  static const char *altShiftLabel(int, int k) { return shiftLabel(k); }
+  static const char *altFaderLabel(int, int i) { return faderLabel(i); }
+  static const char *altModeLabel(int) { return modeLabel(); }
+  int altActive() const { return 0; }
+  void seqState(int, int &step, int &slice) const { step = slice = -1; }
   static const char *octLabel(int pos) { static const char *l[3] = {"x0.5", "x1", "x2"}; return l[(pos + 1) % 3]; }
   void globalStatus(w2::Text &t) { t.str("max ").fixed(maxSeconds(), 1).str(" s per side"); }
 

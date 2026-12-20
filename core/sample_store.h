@@ -110,6 +110,11 @@ class SampleStore {
   }
 
   uint32_t capacity() const { return capacity_; }     // storage samples
+  // The chunks behind the store (Recursive Feedback borrows them for its delay).
+  int chunkCount() const { return n_; }
+  uint8_t *chunkAt(int i) const { return chunk_[i]; }
+  int chunkOf(uint32_t pos) const { return capacity_ ? (int)((pos % capacity_) / (capacity_ / (uint32_t)n_)) : 0; }
+
   uint32_t written() const { return written_; }       // absolute write position
   // how many of the newest samples can still be read back (not overwritten, not erased)
   uint32_t readable() const {

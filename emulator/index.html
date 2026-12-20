@@ -352,12 +352,21 @@ document.getElementById('start').onclick = async () => {
 };
 
 const meterHold = [];
-const labels = { base: [], alt: [] };
-let altShown = false;
-function showAlt(on) {
-  altShown = on;
-  document.getElementById('device').classList.toggle('alt', on);
-  for (let s = 0; s < 2; s++) for (let k = 0; k < 12; k++) ui.keyLabel[s][k].textContent = (on ? labels.alt : labels.base)[k] || '';
+// label sets: [0] = the normal mode, [1..] = the app's alternate modes (Euclid, Recursive, ...)
+const labels = [];
+let altShown = 0;
+function showAlt(alt) {
+  altShown = alt;
+  const L = labels[alt] || labels[0];
+  if (!L) return;
+  document.getElementById('device').classList.toggle('alt', alt > 0);
+  ui.banner.textContent = L.name || '';
+  for (let s = 0; s < 2; s++) for (let k = 0; k < 12; k++) {
+    ui.keyLabel[s][k].textContent = L.keys[k] || '';
+    ui.keyShift[s][k].textContent = L.shift[k] || '';
+  }
+  for (let i = 0; i < 3; i++) ui.faderName[i].textContent = L.fader[i];
+  for (let s = 0; s < 2; s++) ui.modeFn[s].textContent = L.mode.replace('  |  ', '\n');
 }
 function onStatus(m) {
   if (m.t === 'hello') { document.getElementById('appName').textContent = m.name; }
@@ -376,7 +385,7 @@ function onStatus(m) {
   }
   document.getElementById('chunks').textContent = `(${m.chunks} × 8 KB chunks)`;
   document.getElementById('global').textContent = m.global;
-  if (!!m.alt !== altShown) showAlt(!!m.alt);
+  if ((m.alt | 0) !== altShown) showAlt(m.alt | 0);
 }
 
 loadWasm().then(async () => {
@@ -388,12 +397,18 @@ loadWasm().then(async () => {
   document.getElementById('appName').textContent = str(x.w2_app_name());
   document.getElementById('help').textContent = str(x.w2_help());
   document.title = 'Wingie2 emulator · ' + str(x.w2_app_name());
+  const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  labels[0] = { name: '', keys: range(12, (k) => str(x.w2_key_label(k))), shift: range(12, (k) => str(x.w2_shift_label(k))),
+                fader: range(3, (i) => str(x.w2_fader_label(i))), mode: str(x.w2_mode_label()) };
+  const altN = x.w2_alt_count ? x.w2_alt_count() : 0;
+  for (let a = 1; a <= altN; a++) labels[a] = { name: str(x.w2_alt_name(a)), keys: range(12, (k) => str(x.w2_alt_label(a, k))),
+    shift: range(12, (k) => str(x.w2_alt_shift_label(a, k))), fader: range(3, (i) => str(x.w2_alt_fader_label(a, i))),
+    mode: str(x.w2_alt_mode_label(a)) };
   for (let s = 0; s < 2; s++) for (let k = 0; k < 12; k++) {
-    ui.keyLabel[s][k].textContent = str(x.w2_key_label(k));
-    labels.base[k] = str(x.w2_key_label(k)); labels.alt[k] = x.w2_alt_label ? str(x.w2_alt_label(k)) : labels.base[k];
-    ui.keyShift[s][k].textContent = str(x.w2_shift_label(k));
+    ui.keyLabel[s][k].textContent = labels[0].keys[k];
+    ui.keyShift[s][k].textContent = labels[0].shift[k];
   }
-  for (let i = 0; i < 3; i++) ui.faderName[i].textContent = str(x.w2_fader_label(i));
+  for (let i = 0; i < 3; i++) ui.faderName[i].textContent = labels[0].fader[i];
   for (let s = 0; s < 2; s++) {
     ui.octLab[s].forEach((b, i) => { b.textContent = str(x.w2_oct_label(1 - i)); });
     ui.modeFn[s].textContent = str(x.w2_mode_label()).replace('  |  ', '\n');

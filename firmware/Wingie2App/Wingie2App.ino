@@ -18,6 +18,7 @@
 #include <Adafruit_AW9523.h>
 #include "driver/i2s.h"
 #include "driver/i2c.h"
+#include "osc_out.h"
 #include "soc/io_mux_reg.h"
 #include "esp_heap_caps.h"
 #include "xtensa/core-macros.h"
@@ -59,6 +60,7 @@ static w2::Panel panel;
 static w2::Leds leds;
 static volatile bool keyIrq[2] = {true, true};
 static volatile float cpuLoad = 0, cpuPeak = 0;
+static volatile bool inputMuted = false;   // source switch in progress: the audio task fades the input out
 static bool midiKey[2][12];
 static portMUX_TYPE midiMux = portMUX_INITIALIZER_UNLOCKED;
 static size_t poolBytes = 0;
@@ -113,19 +115,36 @@ static void i2sInit() {
   REG_WRITE(PIN_CTRL, 0xFFFFFFF0);
 }
 
+static volatile float peakIn[2] = {0, 0}, peakOut[2] = {0, 0};
+
 static void audioTask(void *) {
   const int N = w2::kBlock;
   static int32_t rx[N * 2], tx[N * 2];
   static float inL[N], inR[N], outL[N], outR[N];
   const float toFloat = 1.f / 2147483648.f, toInt = 2147483647.f;
   const float cyclesPerBlock = 240e6f * N / w2::kSampleRate;
-  float loadSmooth = 0;
+  float loadSmooth = 0, inGain = 1.f;
+  float pkIn[2], pkOut[2];
   for (;;) {
     size_t bytes = 0;
     i2s_read(I2S_NUM_0, rx, sizeof rx, &bytes, portMAX_DELAY);
     uint32_t c0 = XTHAL_GET_CCOUNT();
-    for (int i = 0; i < N; i++) { inL[i] = rx[2 * i] * toFloat; inR[i] = rx[2 * i + 1] * toFloat; }
+    // source switch: only the INPUT is faded out and back in (the loops and echoes keep playing)
+    const float inTarget = inputMuted ? 0.f : 1.f;
+    for (int i = 0; i < N; i++) {
+      inGain += (inTarget - inGain) * 0.01f;   // ~2 ms ramp
+      inL[i] = rx[2 * i] * toFloat * inGain; inR[i] = rx[2 * i + 1] * toFloat * inGain;
+    }
     app.process(inL, inR, outL, outR, N);
+    pkIn[0] = pkIn[1] = pkOut[0] = pkOut[1] = 0;
+    for (int i = 0; i < N; i++) {
+      pkIn[0] = fmaxf(pkIn[0], fabsf(inL[i])); pkIn[1] = fmaxf(pkIn[1], fabsf(inR[i]));
+      pkOut[0] = fmaxf(pkOut[0], fabsf(outL[i])); pkOut[1] = fmaxf(pkOut[1], fabsf(outR[i]));
+    }
+    for (int s = 0; s < 2; s++) {   // peak hold; the control task reads and resets these
+      if (pkIn[s] > peakIn[s]) peakIn[s] = pkIn[s];
+      if (pkOut[s] > peakOut[s]) peakOut[s] = pkOut[s];
+    }
     for (int i = 0; i < N; i++) {
       tx[2 * i] = (int32_t)(w2::clampf(outL[i], -1.f, 1.f) * toInt);
       tx[2 * i + 1] = (int32_t)(w2::clampf(outR[i], -1.f, 1.f) * toInt);
@@ -148,46 +167,157 @@ static bool hwKey[2][12], hwMode[2];
 //  - a read where all keys look pressed, or where an octave switch is both up AND down,
 //    is impossible and is thrown away;
 //  - a Mode button has to read the same 3 times in a row (~6 ms) before it changes.
-static uint32_t badReads = 0, modeEvents[2] = {0, 0};
-static uint16_t aw1Last = 0xFFFF;
-static bool modeRaw[2];
-static int modeSame[2] = {0, 0};
+static uint32_t badReads = 0, modeEvents[2] = {0, 0}, keyEvents = 0;
 static bool logModes = true;
 
+// Every expander input has to read the same on several passes in a row (~2 ms each) before
+// it counts: keys 2 passes, Mode buttons 3, octave and source switches 5.  Each expander is
+// also read twice per pass and the pass is thrown away if the two reads differ (a disturbed
+// I2C read).  So a glitch - from flipping a switch, a noisy contact or an I2C hiccup - can't
+// press a key, change the octave or toggle Hold by itself.
+struct StableBits {
+  uint16_t val = 0xFFFF;   // accepted state (inputs are active low: 1 = released)
+  uint8_t cnt[16] = {0};
+  bool init = false;
+  // returns the bits that changed
+  uint16_t update(uint16_t raw, const uint8_t *need) {
+    if (!init) { init = true; val = raw; return 0; }
+    uint16_t changed = 0;
+    for (int b = 0; b < 16; b++) {
+      bool r = (raw >> b) & 1, v = (val >> b) & 1;
+      if (r == v) { cnt[b] = 0; continue; }
+      if (++cnt[b] >= need[b]) { cnt[b] = 0; val ^= (uint16_t)(1u << b); changed |= (uint16_t)(1u << b); }
+    }
+    return changed;
+  }
+};
+static StableBits aw0Stable, aw1Stable;
+static uint8_t aw0Need[16], aw1Need[16];
+static void initNeeds() {
+  for (int b = 0; b < 16; b++) { aw0Need[b] = 2; aw1Need[b] = 2; }   // keys
+  aw1Need[kModePin[0]] = aw1Need[kModePin[1]] = 3;
+  aw1Need[kLeftOctPin[0]] = aw1Need[kLeftOctPin[1]] = aw1Need[kRightOctPin[0]] = aw1Need[kRightOctPin[1]] = 5;
+  aw1Need[kSourcePin] = 5;
+}
+static const char *kNoteName[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+// panel side of a hardware key row (the top row is the LEFT loop, see controlTask)
+static void logKey(int hwRow, int k, bool down) {
+  keyEvents++;
+  if (logModes) Serial.printf("%s key %s %s  (%lu ms)\n", hwRow ? "L" : "R", kNoteName[k], down ? "down" : "up", (unsigned long)millis());
+}
+
 static void readAw0() {
-  uint16_t bits = aw0.inputGPIO();
-  if (bits == 0x0000) { badReads++; return; }   // all 16 inputs low: not a real state
+  uint16_t bits = aw0.inputGPIO(), again = aw0.inputGPIO();
+  if (bits != again || bits == 0x0000) { badReads++; return; }   // disturbed read, or all 16 low: not real
+  uint16_t ch = aw0Stable.update(bits, aw0Need);
+  bits = aw0Stable.val;
   for (int i = 0; i < 16; i++) {
     bool pressed = !((bits >> i) & 1);
-    if (i < 8) hwKey[0][7 - i] = pressed;
-    else if (i < 12) hwKey[0][11 - i + 8] = pressed;
-    else hwKey[1][i - 12] = pressed;
+    int row, k;
+    if (i < 8) { row = 0; k = 7 - i; }
+    else if (i < 12) { row = 0; k = 11 - i + 8; }
+    else { row = 1; k = i - 12; }
+    hwKey[row][k] = pressed;
+    if ((ch >> i) & 1) logKey(row, k, pressed);
   }
 }
 static uint16_t readAw1() {
-  uint16_t bits = aw1.inputGPIO();
+  uint16_t bits = aw1.inputGPIO(), again = aw1.inputGPIO();
   bool lOctBad = !((bits >> kLeftOctPin[0]) & 1) && !((bits >> kLeftOctPin[1]) & 1);
   bool rOctBad = !((bits >> kRightOctPin[0]) & 1) && !((bits >> kRightOctPin[1]) & 1);
-  if (bits == 0x0000 || lOctBad || rOctBad) { badReads++; return aw1Last; }
-  aw1Last = bits;
-  for (int i = 0; i < 4; i++) hwKey[1][3 - i + 4] = !((bits >> i) & 1);
-  for (int i = 8; i < 12; i++) hwKey[1][11 - i + 8] = !((bits >> i) & 1);
+  if (bits != again || bits == 0x0000 || lOctBad || rOctBad) { badReads++; return aw1Stable.val; }
+  uint16_t ch = aw1Stable.update(bits, aw1Need);
+  bits = aw1Stable.val;
+  for (int i = 0; i < 4; i++) { hwKey[1][3 - i + 4] = !((bits >> i) & 1); if ((ch >> i) & 1) logKey(1, 3 - i + 4, hwKey[1][3 - i + 4]); }
+  for (int i = 8; i < 12; i++) { hwKey[1][11 - i + 8] = !((bits >> i) & 1); if ((ch >> i) & 1) logKey(1, 11 - i + 8, hwKey[1][11 - i + 8]); }
   for (int s = 0; s < 2; s++) {
     bool now = !((bits >> kModePin[s]) & 1);
-    if (now != modeRaw[s]) { modeRaw[s] = now; modeSame[s] = 1; }
-    else if (modeSame[s] < 3) modeSame[s]++;
-    if (modeSame[s] >= 3 && hwMode[s] != modeRaw[s]) {
-      hwMode[s] = modeRaw[s]; modeEvents[s]++;
+    if (hwMode[s] != now) {
+      hwMode[s] = now; modeEvents[s]++;
       if (logModes) Serial.printf("%s.Mode %s  (%lu ms)\n", s ? "R" : "L", hwMode[s] ? "down" : "up", (unsigned long)millis());
     }
   }
+  if (logModes && (ch & ((1u << kLeftOctPin[0]) | (1u << kLeftOctPin[1]) | (1u << kRightOctPin[0]) | (1u << kRightOctPin[1]) | (1u << kSourcePin))))
+    Serial.printf("switch: L oct %d, R oct %d, %s  (%lu ms)\n",
+                  -(int)!((bits >> kLeftOctPin[0]) & 1) + (int)!((bits >> kLeftOctPin[1]) & 1),
+                  -(int)!((bits >> kRightOctPin[0]) & 1) + (int)!((bits >> kRightOctPin[1]) & 1),
+                  ((bits >> kSourcePin) & 1) ? "mic" : "line", (unsigned long)millis());
   return bits;
+}
+
+// ------------------------------------------------------------------ OSC over USB serial
+// "osc on" in the console (tools/wingie_osc_bridge.py sends it) streams the panel and sound
+// state as SLIP-framed OSC messages; see README "Controlling video software (OSC)".
+static volatile bool oscOn = false;
+static uint32_t oscDropped = 0;
+static void oscSend(const OscOut &m) {
+  if (!m.ok) return;
+  static uint8_t buf[2 * sizeof(m.pkt) + 2];
+  int len = m.slip(buf);
+  // Never block the panel: keep our own count of what the 2 KB send buffer still holds
+  // (Serial.availableForWrite() only reports the 128-byte hardware FIFO in core 2.0.4).
+  static uint32_t lastUs = 0; static float queued = 0;
+  uint32_t us = micros();
+  queued -= (us - lastUs) * 0.0115f;   // 115200 baud drains ~11.5 bytes per ms
+  lastUs = us;
+  if (queued < 0) queued = 0;
+  if (queued + len > 1500) { oscDropped++; return; }
+  queued += len;
+  Serial.write(buf, len);   // one write = one frame, never split by console text
+}
+static void oscPanel(const w2::Panel &p, const w2::Leds &l) {
+  static bool init = false;
+  static bool key[2][12], mode[2]; static int oct[2], color[2], appMode, lineIn;
+  static float fader[3]; static uint32_t lastFader = 0, lastFrame = 0, lastStatus = 0;
+  OscOut m;
+  const uint32_t now = p.ms;
+  if (!init) {   // force every value to be sent once
+    init = true;
+    for (int s = 0; s < 2; s++) { for (int k = 0; k < 12; k++) key[s][k] = !p.key[s][k]; mode[s] = !p.mode[s]; oct[s] = 99; color[s] = -1; }
+    for (int i = 0; i < 3; i++) fader[i] = -1;
+    appMode = -1; lineIn = -1;
+  }
+  for (int s = 0; s < 2; s++) {
+    for (int k = 0; k < 12; k++)
+      if (p.key[s][k] != key[s][k]) { key[s][k] = p.key[s][k]; oscSend(m.begin("/wingie/key", ",iii").i(s).i(k).i(key[s][k])); }
+    if (p.mode[s] != mode[s]) { mode[s] = p.mode[s]; oscSend(m.begin("/wingie/mode", ",ii").i(s).i(mode[s])); }
+    if (p.oct[s] != oct[s]) { oct[s] = p.oct[s]; oscSend(m.begin("/wingie/oct", ",ii").i(s).i(oct[s])); }
+    if (l.color[s] != color[s]) { color[s] = l.color[s]; oscSend(m.begin("/wingie/led", ",ii").i(s).i(color[s])); }
+  }
+  for (int s = 0; s < 2; s++) {   // Euclid: step and the loop slice that is sounding, on every change
+    static int seqStep[2] = {-2, -2}, seqSlice[2] = {-2, -2};
+    int st, sl; app.seqState(s, st, sl);
+    if (st != seqStep[s] || sl != seqSlice[s]) { seqStep[s] = st; seqSlice[s] = sl; oscSend(m.begin("/wingie/seq", ",iii").i(s).i(st).i(sl)); }
+  }
+  if ((int)p.lineIn != lineIn) { lineIn = p.lineIn; oscSend(m.begin("/wingie/source", ",i").i(lineIn)); }
+  int am = app.altActive();
+  if (am != appMode) { appMode = am; oscSend(m.begin("/wingie/appmode", ",i").i(appMode)); }
+  if (now - lastFader >= 20) {   // faders: at most 50 per second each, only when they move
+    lastFader = now;
+    for (int i = 0; i < 3; i++)
+      if (fabsf(p.fader[i] - fader[i]) > 0.004f) { fader[i] = p.fader[i]; oscSend(m.begin("/wingie/fader", ",if").i(i).f(fader[i])); }
+  }
+  if (now - lastFrame >= 33) {   // ~30 per second: levels and loop position for visuals
+    lastFrame = now;
+    float prog[2];
+    for (int s = 0; s < 2; s++) { char buf[160]; w2::Text t(buf, sizeof buf); prog[s] = 0; app.status(s, t, prog[s]); }
+    float pi0 = peakIn[0], pi1 = peakIn[1], po0 = peakOut[0], po1 = peakOut[1];
+    peakIn[0] = peakIn[1] = peakOut[0] = peakOut[1] = 0;
+    oscSend(m.begin("/wingie/frame", ",ffffff").f(pi0).f(pi1).f(po0).f(po1).f(prog[0]).f(prog[1]));
+  }
+  if (now - lastStatus >= 500) {   // the status text, twice a second
+    lastStatus = now;
+    for (int s = 0; s < 2; s++) {
+      char buf[160]; w2::Text t(buf, sizeof buf); float pr = 0; app.status(s, t, pr);
+      oscSend(m.begin("/wingie/status", ",is").i(s).str(buf));
+    }
+  }
 }
 
 static void controlTask(void *) {
   int headphoneVol = 0;
   uint32_t lastFade = 0, lastRefresh = 0, sourceMutedAt = 0;
-  bool sourceMuted = false;
+  bool sourceMuted = false, sourceSwitched = true;
   for (;;) {
     uint32_t now = millis();
     if (headphoneVol < 63 && now - lastFade > 25) { lastFade = now; ac.SetVolumeHeadphone(++headphoneVol); }
@@ -201,17 +331,21 @@ static void controlTask(void *) {
 
     panel.oct[0] = -(int)!((aw1Bits >> kLeftOctPin[0]) & 1) + (int)!((aw1Bits >> kLeftOctPin[1]) & 1);
     panel.oct[1] = -(int)!((aw1Bits >> kRightOctPin[0]) & 1) + (int)!((aw1Bits >> kRightOctPin[1]) & 1);
-    for (int i = 0; i < 3; i++) panel.fader[i] = analogRead(kPotPin[i]) / 4095.f;
+    for (int i = 0; i < 3; i++) {   // average 8 reads: the ESP32 ADC is noisy (~1 %)
+      int sum = 0; for (int r = 0; r < 8; r++) sum += analogRead(kPotPin[i]);
+      panel.fader[i] = sum / (8 * 4095.f);
+    }
 
-    // source switch: mute, switch the ADC input, unmute (as stock)
+    // source switch: fade the input out, switch the ADC input, wait for the click to settle,
+    // fade the input back in.  The output is never muted, so loops and echoes play on.
     bool lineIn = !((aw1Bits >> kSourcePin) & 1);
     if (lineIn != panel.lineIn && !sourceMuted) {
       panel.lineIn = lineIn;
-      ac.SetVolumeHeadphone(0);
-      acWriteReg(ADC_SRC, kAdcSource[lineIn]);
-      sourceMuted = true; sourceMutedAt = now;
+      inputMuted = true;
+      sourceMuted = true; sourceMutedAt = now; sourceSwitched = false;
     }
-    if (sourceMuted && now - sourceMutedAt > 55) { sourceMuted = false; ac.SetVolumeHeadphone(headphoneVol); }
+    if (sourceMuted && !sourceSwitched && now - sourceMutedAt > 10) { acWriteReg(ADC_SRC, kAdcSource[panel.lineIn]); sourceSwitched = true; }
+    if (sourceMuted && now - sourceMutedAt > 80) { sourceMuted = false; inputMuted = false; }
 
     portENTER_CRITICAL(&midiMux);
     for (int s = 0; s < 2; s++) {
@@ -226,12 +360,14 @@ static void controlTask(void *) {
     app.control(panel, leds);
     for (int s = 0; s < 2; s++)
       for (int b = 0; b < 2; b++) digitalWrite(kLedPin[s][b], !((leds.color[s] >> b) & 1));   // LEDs are active low
+    if (oscOn) oscPanel(panel, leds);
     vTaskDelay(2 / portTICK_PERIOD_MS);
   }
 }
 
 // ------------------------------------------------------------------ MIDI: ch 1 = left keys, ch 2 = right keys
 static void midiNote(byte ch, byte note, bool on) {
+  if (logModes) Serial.printf("MIDI ch %d note %d %s  (%lu ms)\n", ch, note, on ? "on" : "off", (unsigned long)millis());
   if (ch < 1 || ch > 2) return;
   portENTER_CRITICAL(&midiMux);
   midiKey[ch - 1][note % 12] = on;
@@ -248,8 +384,8 @@ static void printInfo() {
   Serial.printf("free heap: %u  largest block: %u\n", (unsigned)ESP.getFreeHeap(),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
   Serial.printf("audio cpu: %d%% (peak %d%%)\n", (int)(cpuLoad * 100), (int)(cpuPeak * 100));
-  Serial.printf("bad expander reads thrown away: %lu   Mode presses+releases: L %lu, R %lu\n",
-                (unsigned long)badReads, (unsigned long)modeEvents[0], (unsigned long)modeEvents[1]);
+  Serial.printf("bad expander reads thrown away: %lu   Mode presses+releases: L %lu, R %lu   key presses+releases: %lu\n",
+                (unsigned long)badReads, (unsigned long)modeEvents[0], (unsigned long)modeEvents[1], (unsigned long)keyEvents);
 }
 static void printStatus() {
   { char buf[200]; w2::Text t(buf, sizeof buf); app.globalStatus(t); Serial.println(buf); }
@@ -262,6 +398,7 @@ static void printStatus() {
 
 // ------------------------------------------------------------------ setup / loop
 void setup() {
+  Serial.setTxBufferSize(2048);   // room for the OSC stream (must come before begin)
   Serial.begin(115200);
   WiFi.mode(WIFI_MODE_NULL);
   btStop();
@@ -280,6 +417,7 @@ void setup() {
   if (!aw1.begin(0x59)) Serial.println("AW9523 1: not found");
   aw0.reset(); aw1.reset();
   for (int i = 0; i < 16; i++) { aw0.pinMode(i, INPUT); aw0.enableInterrupt(i, true); aw1.pinMode(i, INPUT); aw1.enableInterrupt(i, true); }
+  initNeeds();
   readAw0();
   uint16_t aw1Bits = readAw1();
   attachInterrupt(digitalPinToInterrupt(kIntPin[0]), onIrq0, FALLING);
@@ -316,9 +454,11 @@ void loop() {
       line[len] = 0; len = 0;
       if (!strcmp(line, "info")) printInfo();
       else if (!strcmp(line, "status")) printStatus();
-      else if (!strcmp(line, "log off")) { logModes = false; Serial.println("Mode logging off"); }
-      else if (!strcmp(line, "log on")) { logModes = true; Serial.println("Mode logging on"); }
-      else if (line[0]) Serial.println("commands: info, status, log on, log off");
+      else if (!strcmp(line, "log off")) { logModes = false; Serial.println("key/switch logging off"); }
+      else if (!strcmp(line, "log on")) { logModes = true; Serial.println("key/switch logging on"); }
+      else if (!strcmp(line, "osc on")) { oscOn = true; Serial.println("OSC on"); }
+      else if (!strcmp(line, "osc off")) { oscOn = false; Serial.printf("OSC off (%lu messages dropped)\n", (unsigned long)oscDropped); }
+      else if (line[0]) Serial.println("commands: info, status, log on, log off, osc on, osc off");
     } else if (len < (int)sizeof line - 1) line[len++] = c;
   }
   delay(1);

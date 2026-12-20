@@ -26,8 +26,15 @@
 //   static const char *octLabel(int position);   // -1, 0, +1
 //   static const char *modeLabel();               // what the Mode buttons do
 //   static const char *bothModeLabel();           // what holding both Mode buttons does ("" = nothing)
-//   static const char *altLabel(int key);         // key labels in the app's alternate mode
-//   bool altActive() const;                       // alternate mode on (control core)
+//   Alternate modes (1..altCount(), 0 = the normal mode), for the emulator's labels:
+//   static int altCount();
+//   static const char *altName(int alt);                 // banner text
+//   static const char *altLabel(int alt, int key);       // key labels in that mode
+//   static const char *altShiftLabel(int alt, int key);  // Mode + key labels in that mode
+//   static const char *altFaderLabel(int alt, int fader);
+//   static const char *altModeLabel(int alt);
+//   int altActive() const;                               // which mode is on now (control core)
+//   void seqState(int side, int &step, int &slice) const; // sequencer step / sounding slice, -1 = none (OSC)
 //   static const char *help();                    // one paragraph, shown in the emulator
 #pragma once
 #include <stdint.h>

@@ -61,9 +61,14 @@ EXPORT(w2_fader_label) const char *w2_fader_label(int i) { return W2App::faderLa
 EXPORT(w2_oct_label) const char *w2_oct_label(int pos) { return W2App::octLabel(pos); }
 EXPORT(w2_mode_label) const char *w2_mode_label() { return W2App::modeLabel(); }
 EXPORT(w2_both_mode_label) const char *w2_both_mode_label() { return W2App::bothModeLabel(); }
-EXPORT(w2_alt_label) const char *w2_alt_label(int k) { return W2App::altLabel(k); }
+EXPORT(w2_alt_count) int w2_alt_count() { return W2App::altCount(); }
+EXPORT(w2_alt_name) const char *w2_alt_name(int a) { return W2App::altName(a); }
+EXPORT(w2_alt_label) const char *w2_alt_label(int a, int k) { return W2App::altLabel(a, k); }
+EXPORT(w2_alt_shift_label) const char *w2_alt_shift_label(int a, int k) { return W2App::altShiftLabel(a, k); }
+EXPORT(w2_alt_fader_label) const char *w2_alt_fader_label(int a, int i) { return W2App::altFaderLabel(a, i); }
+EXPORT(w2_alt_mode_label) const char *w2_alt_mode_label(int a) { return W2App::altModeLabel(a); }
 EXPORT(w2_help) const char *w2_help() { return W2App::help(); }
-EXPORT(w2_alt_active) int w2_alt_active() { return g_app && g_app->altActive() ? 1 : 0; }
+EXPORT(w2_alt_active) int w2_alt_active() { return g_app ? g_app->altActive() : 0; }
 static char g_global[200];
 EXPORT(w2_global_status) const char *w2_global_status() {
   w2::Text t(g_global, sizeof g_global);

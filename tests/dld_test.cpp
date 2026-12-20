@@ -29,6 +29,11 @@ static double maxStep(const std::vector<float> &v, size_t a) {
 }
 
 static void longBoth(Sim &s) { s.panel.mode[0] = s.panel.mode[1] = true; s.run(1.1); s.panel.mode[0] = s.panel.mode[1] = false; s.run(0.05); }
+// both Modes + the right B key: in / out of Recursive Feedback
+static void rfCombo(Sim &s) {
+  s.panel.mode[0] = s.panel.mode[1] = true; s.run(0.1); s.panel.key[1][11] = true; s.run(0.05);
+  s.panel.key[1][11] = false; s.run(0.05); s.panel.mode[0] = s.panel.mode[1] = false; s.run(0.05);
+}
 // fraction of 10 ms blocks over `sec` seconds that are silent (rms < 1e-3) on the left output
 static double silentFraction(Sim &s, double sec) {
   int silent = 0, n = 0;
@@ -308,7 +313,7 @@ int main() {
     CHECK(b.status(0).rfind("EUCLID 5/8", 0) == 0 && b.status(1).rfind("EUCLID 5/8", 0) == 0, "both sides chopped: %s | %s", b.status(0).c_str(), b.status(1).c_str());
     CHECK(b.app.altActive(), "alt labels on");
     b.tapKey(0, 7);                               // 8 hits
-    longBoth(c);                                  // C leaves Euclid: loops stay held, play straight
+    c.run(1.0); c.app.debugEuclid(false); c.run(0.15);        // C leaves Euclid: loops stay held, play straight
     CHECK(c.global().rfind("EUCLID", 0) != 0 && c.status(0).rfind("HOLD", 0) == 0, "Euclid off keeps Hold: %s", c.status(0).c_str());
     b.run(1.15 - 0.06);                           // keep both sims on the same clock
     while (b.outL.size() < c.outL.size()) b.run(64.0 / 44100);
@@ -519,35 +524,66 @@ int main() {
     }
     CHECK(jumps == 1 && firstMs < 250, "RND jumps once, right away (%d jumps, first at %.0f ms)", jumps, firstMs);
   }
-  // ---- Mode + middle fader = start point, on the 1/8-beat grid; feedback is left alone
+  // ---- Mode + middle fader = slide the held loop (same length) back through older memory;
+  //      feedback is left alone
   {
     Sim s; faders(s, 1.0f, 0.f, kFeed1);
-    s.input = [](int, double t) { int k = (int)(std::fmod(t, 0.4) / 0.05); return (float)(0.3 * std::sin(2 * M_PI * (300 + 100 * k) * t)); };
+    // the pitch climbs every beat (0.4 s): 300, 400, ... Hz, so the pitch tells how old the audio is
+    s.input = [](int, double t) { return (float)(0.3 * std::sin(2 * M_PI * (300 + 100 * (int)(t / 0.4)) * t)); };
     s.tapKey(0, 0); s.run(3.0); hold(s, 0); s.input = [](int, double) { return 0.f; };
     s.run(0.5);
-    auto stepAt = [&](size_t i) {
-      int zc = 0; for (size_t j = i; j < i + 600; j++) if ((s.outL[j] >= 0) != (s.outL[j + 1] >= 0)) zc++;
-      return (int)std::lround((zc / 2.0 / (600 / 44100.0) - 300) / 100);
+    auto freq = [&](double sec) {   // average pitch over `sec` from now on
+      size_t a = s.outL.size(); s.run(sec); int zc = 0;
+      for (size_t j = a; j + 1 < s.outL.size(); j++) if ((s.outL[j] >= 0) != (s.outL[j + 1] >= 0)) zc++;
+      return zc / 2.0 / sec;
     };
-    // a sample in the middle of a step, as a reference for "this point of the beat"
-    size_t ref = s.outL.size() - 17640; while (stepAt(ref) != stepAt(ref + 1100)) ref += 300;
-    int st0 = stepAt(ref);
+    double f0 = freq(0.8);
     s.panel.mode[0] = true; s.run(0.05);
-    for (int i = 1; i <= 10; i++) { s.panel.fader[w2::DECAY] = 0.05f * i; s.run(0.01); }   // slide up to 0.5
+    for (int i = 1; i <= 10; i++) { s.panel.fader[w2::DECAY] = 0.1f * i; s.run(0.01); }   // engage, up to the top
     s.run(0.05);
-    CHECK(s.status(0).find("start +4/8 beat") != std::string::npos, "Mode + fader at the middle = start 4/8: %s", s.status(0).c_str());
+    CHECK(s.status(0).find("window -") == std::string::npos, "fader at the top = the loop as held: %s", s.status(0).c_str());
+    for (int i = 9; i >= 0; i--) { s.panel.fader[w2::DECAY] = 0.1f * i; s.run(0.01); }    // slide down to the bottom
+    s.run(0.05);
+    CHECK(s.status(0).find("window -") != std::string::npos && s.status(0).find("HOLD  1 beat") == 0, "fader at the bottom: window slid back, same 1-beat length: %s", s.status(0).c_str());
     s.panel.mode[0] = false; s.run(0.3);
     CHECK(s.status(0).rfind("HOLD", 0) == 0, "using the fader doesn't toggle Hold: %s", s.status(0).c_str());
-    s.run(0.8);
-    size_t same = ref + 17640 * (size_t)((s.outL.size() - 1200 - ref) / 17640);   // same point of the beat, later
-    int st1 = stepAt(same);
-    CHECK(st1 == ((st0 + 4) & 7), "the loop now starts 4 steps in, on the beat (step %d -> %d)", st0, st1);
+    int gaps = 0;
+    for (int i = 0; i < 100; i++) { size_t a = s.outL.size(); s.run(0.015); if (Sim::rms(s.outL, a, s.outL.size()) < 0.01) gaps++; }
+    double f1 = freq(0.8);
+    CHECK(gaps == 0 && f1 < f0 - 300, "the loop now plays older audio, never silence (%.0f Hz -> %.0f Hz, %d gaps)", f0, f1, gaps);
+    // back to the top: the loop as held again
+    s.panel.mode[0] = true; s.run(0.05); s.panel.fader[w2::DECAY] = 0.5f; s.run(0.02); s.panel.fader[w2::DECAY] = 1.0f; s.run(0.05);
+    s.panel.mode[0] = false; s.run(0.3);
+    double f2 = freq(0.8);
+    CHECK(std::fabs(f2 - f0) < 30 && s.status(0).find("window -") == std::string::npos, "fader back to the top: the held loop again (%.0f Hz)", f2);
     // feedback didn't follow the fader: it waits until the fader comes back to where it was
     CHECK(s.app.debugFeedback() == 0.f, "feedback unchanged after setting the start (%.2f)", s.app.debugFeedback());
     s.panel.fader[w2::DECAY] = 0.2f; s.run(0.05);
     CHECK(s.app.debugFeedback() == 0.f, "fader still away from the old feedback: no change");
     s.panel.fader[w2::DECAY] = 0.01f; s.run(0.05); s.panel.fader[w2::DECAY] = 0.3f; s.run(0.05);
     CHECK(s.app.debugFeedback() > 0.3f, "fader passes its old value: feedback follows again (%.2f)", s.app.debugFeedback());
+    // a fader resting on the edge between two steps, with ADC noise: no back-and-forth jumping
+    {
+      s.panel.mode[0] = true; s.run(0.05);
+      s.panel.fader[w2::DECAY] = 0.70f; s.run(0.05);
+      s.panel.fader[w2::DECAY] = 0.625f; s.run(0.05);   // come down onto a step edge
+      std::string first = s.status(0); int changes = 0; std::string last = first;
+      uint32_t r = 1;
+      for (int i = 0; i < 500; i++) {
+        r = r * 1664525u + 1013904223u;
+        s.panel.fader[w2::DECAY] = 0.625f + ((r >> 8) % 1000 / 1000.f - 0.5f) * 0.02f;   // +-1 % noise
+        s.run(0.002);
+        std::string now = s.status(0).substr(0, s.status(0).find("(fader"));
+        if (now != last.substr(0, last.find("(fader"))) changes++;
+        last = s.status(0);
+      }
+      CHECK(changes == 0, "noisy fader on a step edge: start point stays put (%d changes)", changes);
+      // and a quick move still lands at once
+      s.panel.fader[w2::DECAY] = 0.99f; s.run(0.01);
+      CHECK(s.status(0).find("window -") == std::string::npos,
+            "quick move to the top: back to the held loop within 10 ms (%s)", s.status(0).c_str());
+      s.panel.mode[0] = false; s.run(0.3);
+    }
     // a plain Mode tap still toggles Hold
     s.tapMode(0); s.run(0.3);
     CHECK(s.status(0).rfind("delay", 0) == 0, "tap Mode without moving the fader still releases Hold: %s", s.status(0).c_str());
@@ -575,9 +611,11 @@ int main() {
       s.panel.mode[0] = true; s.run(0.2); s.panel.mode[1] = true;
       for (int i = 0; i < 12; i++) { s.run(0.1); if (i == 4) { s.panel.mode[1] = false; s.run(0.01); s.panel.mode[1] = true; } }
       s.panel.mode[0] = s.panel.mode[1] = false; s.run(0.5);
-      if ((s.global().rfind("EUCLID", 0) == 0) == (rep % 2 == 0)) ok++;
+      // the gesture toggles Dual Looper <-> Euclid (Recursive needs its own combo)
+      static const char *want[4] = {"EUCLID", "ping", "EUCLID", "ping"};
+      if (s.global().rfind(want[rep], 0) == 0) ok++;
     }
-    CHECK(ok == 4, "Euclid on/off works 4 times out of 4 with a 10 ms dropout in each hold (%d)", ok);
+    CHECK(ok == 4, "mode changes work 4 times out of 4 with a 10 ms dropout in each hold (%d)", ok);
   }
   // ---- PLAY (Mode + C): stop mutes that side; start plays the loop from the top, at once
   {
@@ -612,6 +650,28 @@ int main() {
     int yellow = 0, off = 0, other = 0;
     for (int i = 0; i < 400; i++) { s.run(0.005); int c = s.leds.color[0]; if (c == w2::LED_YELLOW) yellow++; else if (c == w2::LED_RED) off++; else other++; }
     CHECK(yellow > 150 && off > 60 && other == 0, "Euclid LEDs: yellow on hits, off on rests (%d / %d / %d)", yellow, off, other);
+    // OSC: step and sounding slice are reported (in order: slice = step on hits, -1 on rests)
+    {
+      int match = 0, rests = 0, wrong = 0, seen = 0;
+      for (int i = 0; i < 400; i++) {
+        s.run(0.005); int st, sl; s.app.seqState(0, st, sl);
+        if (st < 0) { wrong++; continue; }
+        seen |= 1 << st;
+        if (sl == st) match++; else if (sl == -1) rests++; else wrong++;
+      }
+      CHECK(seen == 0xFF && match > 150 && rests > 60 && wrong < 8, "seqState: step + slice in order (%d hits, %d rests, %d off)", match, rests, wrong);
+      s.tapKey(0, 7); s.tapKey(0, 9); s.run(0.3);        // 8 hits, shuffled
+      int slices = 0, differ = 0, none = 0;
+      for (int i = 0; i < 400; i++) {
+        s.run(0.005); int st, sl; s.app.seqState(0, st, sl);
+        if (sl < 0) { none++; continue; }
+        slices |= 1 << sl; if (sl != st) differ++;
+      }
+      CHECK(slices == 0xFF && differ > 100 && none < 8, "seqState: shuffled slices reported (%d differ, %d none)", differ, none);
+      s.tapKey(0, 10); s.tapKey(0, 4); s.run(0.3);       // back in order, 5 hits
+      int rst, rsl; s.app.seqState(1, rst, rsl); (void)rsl;
+      CHECK(rst >= 0, "right side sequences too");
+    }
     // release the left side to sample something new: the old sound must not leak into it
     s.tapMode(0); s.run(0.3);
     s.input = [](int, double t) { return (float)(0.3 * std::sin(2 * M_PI * 330 * t)); }; s.run(2.0);
@@ -719,6 +779,134 @@ int main() {
     s.input = [](int, double t) { return (float)(0.3 * std::sin(2 * M_PI * 330 * t)); }; s.run(0.5);
     s.input = [](int, double) { return 0.f; }; s.run(1.2); c0 = s.outL.size(); s.run(1.6);
     CHECK(Sim::rms(s.outL, c0, s.outL.size()) > 0.03, "quality %d: after CLEAR the reverse loop records again", q);
+  }
+  // ---- Recursive Feedback: the third mode (both Modes + right B)
+  {
+    auto sine = [](int, double t) { return (float)(0.3 * std::sin(2 * M_PI * 330 * t)); };
+    auto toRf = [&](Sim &s) { rfCombo(s); };
+    Sim s; faders(s, 1.0f, 0.5f, kFeed1); s.input = sine; s.run(2.0);
+    longBoth(s);
+    CHECK(s.global().rfind("EUCLID", 0) == 0, "first long hold: Euclid (%s)", s.global().c_str());
+    {   // a second long hold goes back to the Dual Looper, never on to Recursive (Kai: harder to reach)
+      Sim e; faders(e, 1.0f, 0.5f, kFeed1); e.input = sine; e.run(2.0); longBoth(e); longBoth(e);
+      CHECK(e.global().rfind("ping", 0) == 0 && e.status(0).rfind("HOLD", 0) == 0, "second long hold: back to the Dual Looper, loops held (%s | %s)", e.global().c_str(), e.status(0).c_str());
+      rfCombo(e);
+      CHECK(e.global().rfind("RECURSIVE", 0) == 0, "both Modes + right B from the Dual Looper: Recursive (%s)", e.global().c_str());
+      rfCombo(e);
+      CHECK(e.global().rfind("ping", 0) == 0, "both Modes + right B again: back to the Dual Looper (%s)", e.global().c_str());
+      e.panel.mode[0] = e.panel.mode[1] = true; e.run(0.1); e.panel.key[0][11] = true; e.run(0.05); e.panel.key[0][11] = false; e.run(0.05);
+      e.panel.mode[0] = e.panel.mode[1] = false; e.run(0.05);
+      CHECK(e.global().rfind("RECURSIVE", 0) != 0, "the LEFT B key does not start Recursive (%s)", e.global().c_str());
+    }
+    rfCombo(s);
+    CHECK(s.global().rfind("RECURSIVE", 0) == 0 && s.status(0).rfind("RECURSIVE", 0) == 0, "both Modes + right B from Euclid: Recursive (%s | %s)", s.global().c_str(), s.status(0).c_str());
+    CHECK(s.app.altActive() == 2, "emulator labels switch to the recursive set");
+    CHECK(std::string(dld::DualLoopingDelay::altShiftLabel(2, 4)) == "COMP" && std::string(dld::DualLoopingDelay::altFaderLabel(2, 1)) == "Loop gain", "recursive labels");
+    // starts fresh: the looper's memory is erased and all of it becomes the delay
+    CHECK(s.global().find("delay up to 2.") != std::string::npos, "the delay gets all the memory: %s", s.global().c_str());
+    {
+      Sim f; faders(f, 1.0f, 0.5f, kFeed1); f.input = sine; f.run(2.0); longBoth(f);
+      f.input = [](int, double) { return 0.f; };
+      rfCombo(f); size_t z = f.outL.size(); f.run(1.0);
+      CHECK(Sim::rms(f.outL, z + f.at(0.1), f.outL.size()) < 2e-3, "entering Recursive with silence in: no looper leftovers (rms %.5f)", Sim::rms(f.outL, z + f.at(0.1), f.outL.size()));
+    }
+    // keys: carrier pitch
+    s.tapKey(0, 9);
+    CHECK(s.status(0).find("A4") != std::string::npos, "key A = carrier A4: %s", s.status(0).c_str());
+    s.panel.oct[0] = 1; s.run(0.1);
+    CHECK(s.status(0).find("A5") != std::string::npos, "octave up = A5: %s", s.status(0).c_str());
+    s.panel.oct[0] = 0; s.run(0.1);
+    s.input = [](int, double) { return 0.f; };
+    size_t a0 = 0;
+    // quality keys do nothing here (the memory is in use)
+    std::string g0 = s.global();
+    s.panel.mode[0] = s.panel.mode[1] = true; s.run(0.05); s.tapKey(0, 1); s.panel.mode[0] = s.panel.mode[1] = false; s.run(0.2);
+    CHECK(s.global() == g0, "both Modes + key changes nothing in Recursive: %s", s.global().c_str());
+    // RND: one retune now
+    int32_t r0 = s.app.debugRetunes(1);
+    shift(s, 1, 9);
+    CHECK(s.app.debugRetunes(1) == r0 + 1, "RND retunes the carrier once (%d -> %d)", r0, s.app.debugRetunes(1));
+    // CLOSE INPUT
+    s.tapMode(0); s.run(0.2);
+    CHECK(s.status(0).find("input closed") != std::string::npos, "tap Mode closes the input: %s", s.status(0).c_str());
+    s.tapMode(0); s.run(0.2);
+    CHECK(s.status(0).find("input closed") == std::string::npos, "tap again opens it: %s", s.status(0).c_str());
+    // Mode + middle fader = delay time; the loop gain stays where it was
+    s.panel.mode[1] = true; s.run(0.05); s.panel.fader[w2::DECAY] = 0.05f; s.run(0.1);
+    CHECK(s.status(1).find("(fader = delay time)") != std::string::npos && s.status(1).find("/8 beat") != std::string::npos, "Mode + middle fader sets the delay time: %s", s.status(1).c_str());
+    s.panel.mode[1] = false; s.run(0.1);
+    CHECK(std::fabs(s.app.debugFeedback() - 0.5f / 0.85f * 0.99f) < 0.01f, "loop gain kept after setting the time (%.3f)", s.app.debugFeedback());
+    s.panel.fader[w2::DECAY] = 0.5f; s.run(0.1);
+    {   // a fast jump across the old loop gain still picks it up (Kai: loop gain seemed stuck low)
+      s.panel.mode[1] = true; s.run(0.05); s.panel.fader[w2::DECAY] = 0.2f; s.run(0.05); s.panel.mode[1] = false; s.run(0.1);
+      s.panel.fader[w2::DECAY] = 0.1f; s.run(0.01); s.panel.fader[w2::DECAY] = 0.9f; s.run(0.01);   // one big jump over 0.5
+      CHECK(s.app.debugFeedback() > 0.99f, "fast fader move across the old gain: the loop gain follows (%.2f)", s.app.debugFeedback());
+      CHECK(s.status(1).find("gain 3.") != std::string::npos, "status shows the loop gain: %s", s.status(1).c_str());
+      s.panel.fader[w2::DECAY] = 0.5f; s.run(0.1);
+    }
+    // Mode + Mix fader = ring mod amount, Mode + third fader = reverb amount, Mode + E = compression
+    s.panel.mode[1] = true; s.run(0.05); s.panel.fader[w2::MIX] = 0.2f; s.panel.fader[w2::VOLUME] = 0.9f; s.run(0.1);
+    CHECK(s.status(1).find("ring 20%") != std::string::npos && s.status(1).find("reverb 90%") != std::string::npos && s.status(1).find("(fader = ring mod)") != std::string::npos,
+          "Mode + Mix / third fader set ring mod and reverb: %s", s.status(1).c_str());
+    CHECK(s.leds.color[1] == w2::LED_PURPLE, "Mode held in Recursive: LED purple, not the red ping blink (%d)", s.leds.color[1]);
+    s.panel.mode[1] = false; s.run(0.1);
+    CHECK(s.status(0).find("ring 50%") != std::string::npos, "the other side keeps its own ring mod: %s", s.status(0).c_str());
+    s.panel.fader[w2::MIX] = 1.0f; s.panel.fader[w2::VOLUME] = kFeed1; s.run(0.1);   // back where they were: Mix and feed pick up again
+    CHECK(s.status(1).find("ring 20%") != std::string::npos, "ring mod stays after Mode is let go: %s", s.status(1).c_str());
+    shift(s, 1, 4);
+    CHECK(s.status(1).find("comp hard") != std::string::npos, "Mode + E steps the compression: %s", s.status(1).c_str());
+    shift(s, 1, 4); shift(s, 1, 4); shift(s, 1, 4);
+    CHECK(s.status(1).find("comp medium") != std::string::npos, "COMP wraps round: %s", s.status(1).c_str());
+    std::string g1;
+    // back to the Dual Looper: it starts fresh too, nothing left over from the recursive delay
+    {   // leaving fades the recursive sound out over ~1.5 s instead of cutting it (Kai heard it cut off)
+      s.panel.mode[0] = s.panel.mode[1] = true; s.run(0.9);
+      size_t a1 = s.outL.size(); s.run(0.1); double before = Sim::rms(s.outL, a1, s.outL.size());
+      a1 = s.outL.size(); s.run(0.15); double right = Sim::rms(s.outL, a1, s.outL.size());   // the switch happens in here
+      s.panel.mode[0] = s.panel.mode[1] = false;
+      a1 = s.outL.size(); s.run(0.2); double later = Sim::rms(s.outL, a1, s.outL.size());
+      CHECK(before > 0.005 && right > 0.5 * before && later > 0.1 * before, "leaving Recursive fades out, no hard cut (%.3f, %.3f, %.3f)", before, right, later);
+      s.run(1.5);
+    }
+    CHECK(s.global().rfind("ping", 0) == 0, "third long hold: back to the Dual Looper (%s)", s.global().c_str());
+    CHECK(s.status(0).rfind("delay", 0) == 0 && s.status(1).rfind("delay", 0) == 0, "both sides delay again: %s | %s", s.status(0).c_str(), s.status(1).c_str());
+    a0 = s.outL.size(); s.run(2.0);
+    CHECK(Sim::rms(s.outL, a0, s.outL.size()) < 1e-3 && Sim::rms(s.outR, a0, s.outR.size()) < 1e-3, "no leftovers from the recursive delay (rms %.5f)", Sim::rms(s.outL, a0, s.outL.size()));
+    (void)g1;
+
+    // loop gain at the top, silence in: bounded, no NaN, steady level, and it retunes by itself
+    Sim h; faders(h, 1.0f, 1.0f, 0.f); h.run(1.0); toRf(h);
+    h.input = [](int, double) { return 0.f; };
+    size_t b0 = h.outL.size(); h.run(40.0);
+    bool finite = true; double peak = 0;
+    for (size_t i = b0; i < h.outL.size(); i++) { if (!std::isfinite(h.outL[i]) || !std::isfinite(h.outR[i])) finite = false; peak = std::max(peak, (double)std::fabs(h.outL[i])); }
+    double r1 = Sim::rms(h.outL, b0 + h.at(20), b0 + h.at(30)), r2 = Sim::rms(h.outL, b0 + h.at(30), b0 + h.at(40));
+    CHECK(finite && peak < 0.999, "full loop gain stays bounded (peak %.3f)", peak);
+    CHECK(r1 > 0.05 && r2 > 0.05 && r2 < 2 * r1 && r1 < 2 * r2, "it starts by itself from the noise seed and holds a steady level (%.3f, %.3f)", r1, r2);
+    CHECK(h.app.debugRetunes(0) >= 2, "the comparator retunes the carrier on swells (%d in 40 s)", h.app.debugRetunes(0));
+    CHECK(h.leds.color[0] == w2::LED_YELLOW || h.leds.color[0] == w2::LED_WHITE, "LED lit while running (%d)", h.leds.color[0]);
+    // PLAY off: the loop goes quiet and the LED goes off
+    shift(h, 0, 0);
+    b0 = h.outL.size(); h.run(1.0);
+    CHECK(Sim::rms(h.outL, b0 + h.at(0.5), h.outL.size()) < 1e-3 && h.leds.color[0] == w2::LED_RED && h.status(0).find("STOPPED") != std::string::npos,
+          "PLAY stops the loop (rms %.5f, LED %d)", Sim::rms(h.outL, b0 + h.at(0.5), h.outL.size()), h.leds.color[0]);
+    // CLEAR: the right loop is silenced at once
+    double before = Sim::rms(h.outR, h.outR.size() - h.at(0.5), h.outR.size());
+    shift(h, 1, 3);
+    b0 = h.outR.size(); h.run(0.3);
+    double after = Sim::rms(h.outR, b0 + h.at(0.05), h.outR.size());
+    CHECK(before > 0.05 && after < before * 0.2, "CLEAR silences the loop (%.3f -> %.4f)", before, after);
+
+    // low loop gain: a burst dies away
+    Sim d; faders(d, 1.0f, 0.3f, kFeed1); d.run(1.0); toRf(d);
+    d.input = [](int, double t) { return t < 3.6 ? (float)(0.5 * std::sin(2 * M_PI * 220 * t)) : 0.f; };
+    d.run(2.0); size_t e0 = d.outL.size(); d.run(1.0);
+    double early = Sim::rms(d.outL, e0 - d.at(1.0), e0);
+    d.input = [](int, double) { return 0.f; };
+    d.run(8.0);
+    double late = Sim::rms(d.outL, d.outL.size() - d.at(1.0), d.outL.size());
+    CHECK(early > 0.02 && late < 2e-3, "low loop gain: the sound dies away (%.3f -> %.5f)", early, late);
+    Sim::writeWav("tests/out/recursive_demo.wav", h.outL, h.outR);
   }
   // ---- demo render + cpu
   {

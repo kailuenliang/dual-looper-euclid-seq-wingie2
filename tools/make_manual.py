@@ -79,7 +79,7 @@ def panel():
     # callouts left side
     b.append(callout(px + 150, py + 60, 200, 46, 'SOURCE: line in or the\nbuilt-in mics  [ I ]', 'end'))
     b.append(callout(px + 60, py + 160, 200, 140, 'OCTAVE (each side): transpose\n-12 / 0 / +12  [ A/F ] [ K/L ]', 'end'))
-    b.append(callout(px + 60, py + 255, 200, 230, 'MODE: tap = HOLD (L = top row,\nR = bottom row)\nhold = shift layer (yellow labels)\ntap both = hold both together\nhold both 1 s = EUCLID mode\n[ 1 ] left   [ 0 ] right', 'end'))
+    b.append(callout(px + 60, py + 255, 200, 230, 'MODE: tap = HOLD (L = top row,\nR = bottom row)\nhold = shift layer (yellow labels)\ntap both = hold both together\nhold both 1 s = looper/Euclid\nboth + right B = recursive\n[ 1 ] left   [ 0 ] right', 'end'))
     b.append(callout(kx, py + 403, 200, 420, 'Top row = LEFT loop (L.Mode)\nkey 1-12 = delay time in beats\n(computer keys under each one)', 'end'))
     b.append(callout(kx, py + 558, 200, 580, 'Bottom row = RIGHT loop (R.Mode)\nsame layout', 'end'))
     # callouts right side
@@ -189,8 +189,8 @@ body = f'''
 <p class="sub">Instruction manual for Dual Looper and Euclid Seq, custom firmware for the Meng Qi Wingie2, and its emulator. Two delays that share one tempo, freeze into loops, drift against each other, and chop themselves into Euclidean rhythms.</p>
 <nav>
 <a href="#start">1. Quick start</a><a href="#panel">2. The panel</a><a href="#time">3. Time and the grid</a><a href="#hold">4. Hold (looping)</a>
-<a href="#shift">5. Mode + key functions</a><a href="#phase">6. Phasing (Reich)</a><a href="#euclid">7. Euclid mode</a><a href="#quality">8. Recording quality</a>
-<a href="#recipes">9. Recipes</a><a href="#emu">10. The emulator</a><a href="#flash">11. Flashing and restoring</a><a href="#ref">12. Quick reference</a>
+<a href="#shift">5. Mode + key functions</a><a href="#phase">6. Phasing (Reich)</a><a href="#euclid">7. Euclid mode</a><a href="#recursive">7b. Recursive Feedback</a><a href="#quality">8. Recording quality</a>
+<a href="#recipes">9. Recipes</a><a href="#emu">10. The emulator</a><a href="#flash">11. Flashing and restoring</a><a href="#osc">11b. Video software (OSC)</a><a href="#ref">12. Quick reference</a>
 </nav>
 
 <h2 id="start">1. Quick start</h2>
@@ -199,7 +199,7 @@ body = f'''
 <li>Set <b>MIX</b> to the middle and <b>DECAY</b> to about half. Play something: you hear echoes 4 beats later (1.6 s at the default 150 bpm).</li>
 <li>Press a key on either keyboard to change that side's delay time: key 1 = 1 beat … key 12 = 12 beats.</li>
 <li><b>Tap MODE</b> on a side to <b>Hold</b>: what you just played becomes a loop that repeats forever. Tap again to go back to delay.</li>
-<li><b>Hold BOTH Mode buttons for 1 second</b> for Euclid mode: both loops get cut into 8 slices and played as rhythms. Same gesture to leave.</li>
+<li><b>Hold BOTH Mode buttons for 1 second</b> for Euclid mode: both loops get cut into 8 slices and played as rhythms. Do it again for Recursive Feedback, and once more to come back to the looper.</li>
 </ol>
 
 <h2 id="panel">2. The panel</h2>
@@ -212,7 +212,7 @@ body = f'''
 <tr><td>L / R Mode</td><td>round buttons</td><td>Tap = Hold on/off (on release). Hold down = shift layer for that side's keys.</td><td><kbd>1</kbd> &nbsp; <kbd>0</kbd></td></tr>
 <tr><td>MIX fader</td><td>first fader</td><td>Dry ↔ wet. In the middle both are at full level.</td><td>mouse</td></tr>
 <tr><td>DECAY fader</td><td>second fader</td><td>Feedback: 0-99 %, a flat 100 % zone near 88 % of the travel (repeats never fade), above that up to 110 % (repeats grow, soft-limited)</td><td>mouse</td></tr>
-<tr><td>Mode + DECAY fader</td><td>hold a Mode, move the second fader</td><td>While that side is held: the loop's <b>start point</b>. Bottom = where you held it, top = the last 1/8 beat of the loop; it snaps to the 1/8-beat grid, acts at once and stays on the beat (status shows "start +2 3/8 beats"). Feedback doesn't move: it picks up again once the fader passes its old position. Releasing Mode after this doesn't toggle Hold.</td><td>hold the Mode key + mouse</td></tr>
+<tr><td>Mode + DECAY fader</td><td>hold a Mode, move the second fader</td><td>While that side is held: <b>slide the loop through older audio</b>, keeping its length. Top = the loop as you held it; moving down slides the whole loop (start and end together) back in time, down to the oldest audio still in memory, so it never plays silence. Moves in 1/8-beat steps, at once, and stays on the beat (status shows "window -1 3/8 beats"). Example: press C (1 beat), hold, then hold Mode and move the fader down to scan back through the last few seconds. A fader resting between two steps never flickers back and forth. To turn the start point <i>inside</i> the loop instead, use Mode + E / F (GRID). Feedback doesn't move: it picks up again once the fader passes its old position. Releasing Mode after this doesn't toggle Hold.</td><td>hold the Mode key + mouse</td></tr>
 <tr><td>VOLUME fader</td><td>third fader</td><td>Delay feed: how loud the input is recorded into the delay. The dry signal is not affected. 82 % of the travel = 100 %.</td><td>mouse</td></tr>
 <tr><td>Keys</td><td>two 12-key rows</td><td>Delay time in beats (or Euclid controls in Euclid mode)</td><td>left (top row) <kbd>Q 2 W 3 E R 5 T 6 Y 7 U</kbd><br>right (bottom row) <kbd>Z S X D C V G B H N J M</kbd></td></tr>
 <tr><td>LEDs</td><td>right of the faders</td><td>White = delay, yellow = reverse, purple = Hold, off (red) = stopped. Short flash on every repeat, loop or Euclid hit. While Mode is held, they blink the ping tempo.</td><td>–</td></tr>
@@ -285,6 +285,31 @@ body = f'''
 <li>Different hit counts on the two sides (e.g. 3 and 5) make polyrhythms from the same material.</li>
 </ul>
 
+<h2 id="recursive">7b. Recursive Feedback <span class="tag b">both Modes + right B</span></h2>
+<p><b>Hold both Mode buttons and press B on the bottom (right) row</b> to get here; the same combo, or both Modes held 1 s, goes back to the Dual Looper. The third mode, after Jaap Vink's feedback patch. Each side is one loop: <b>delay → ring mod → reverb → VCA → back into the delay</b>. An envelope follower watches the loop and turns the VCA down as it gets louder, so the loop regulates itself instead of screaming. Each time the loop swells, a comparator and sample and hold retune the ring mod carrier to a new, free pitch (up to an octave either way), so the sound keeps reorganising itself. A tiny noise floor in the reverb lets the loop grow from almost nothing; the mic or line input gets it going faster.</p>
+<table>
+<tr><th>Control</th><th>Recursive Feedback</th></tr>
+<tr><td>Key</td><td>Carrier pitch, C4 … B4 (top row = left loop, bottom row = right loop)</td></tr>
+<tr><td>Octave switch</td><td>Carrier -12 · 0 · +12</td></tr>
+<tr><td>Tap Mode</td><td>CLOSE INPUT: the loop plays on its own. Tap both = both sides.</td></tr>
+<tr><td>MIX</td><td>Dry input against the loop</td></tr>
+<tr><td>DECAY (middle)</td><td>Loop gain: low dies away, high keeps going (held in check by the compressor)</td></tr>
+<tr><td>VOLUME (third)</td><td>How much of the input comes in</td></tr>
+<tr><td>Mode + middle fader</td><td>Delay time on the 1/8-beat grid. The loop gain stays where it was until the fader passes it again.</td></tr>
+<tr><td>Mode + MIX fader</td><td>Ring mod amount: bottom = plain echo, top = full ring mod on every pass (starts at 50%). Mix stays where it was until the fader passes it again.</td></tr>
+<tr><td>Mode + third fader</td><td>Reverb amount in the loop (starts at 60%). The input feed stays where it was until the fader passes it again.</td></tr>
+<tr><td>Mode + E</td><td>COMP: compression light → medium → hard → max (starts at medium). Light lets the loop get loud and saturate; max keeps it quiet and tight.</td></tr>
+<tr><td>Mode + C</td><td>PLAY: loop on/off (off = LED off)</td></tr>
+<tr><td>Mode + D#</td><td>CLEAR: silence the loop</td></tr>
+<tr><td>Mode + A</td><td>RND: retune the carrier now</td></tr>
+<tr><td>Mode + B</td><td>MONO L+R</td></tr>
+</table>
+<ul>
+<li><b>Starts fresh:</b> entering Recursive Feedback erases the looper's loops, and all of the memory becomes the delay (up to about 1.5 s per side). Going back to the Dual Looper starts fresh too: the recursive sound fades out over 1.5 s, then the looper starts recording (the first echo comes one delay time later).</li>
+<li><b>LEDs:</b> both flicker purple on entering. Then yellow = running, white = the compressor is working hard, a short white blink = the carrier retuned, off = stopped. While you hold Mode it shows purple (red only if that loop is stopped).</li>
+<li>Both Modes + key (quality) does nothing here, because the memory is in use.</li>
+</ul>
+
 <h2 id="quality">8. Recording quality</h2>
 <p>Hold <b>both</b> Mode buttons and press one of the first five keys of the <b>top row</b> (left loop). This clears both memories.</p>
 <div class="fig keys">{qual_map}</div>
@@ -296,7 +321,7 @@ body = f'''
 <tr><td>4 (D#)</td><td>22 kHz 4-bit ADPCM</td><td>5.3 s</td></tr>
 <tr><td>5 (E)</td><td>11 kHz 4-bit ADPCM (longest)</td><td>10.5 s</td></tr>
 </table>
-<div class="note">The three both-Mode gestures don't clash: a <b>quick tap</b> of both = hold both; both held + a <b>key</b> = quality; both held <b>1 second</b> with no key = Euclid mode.</div>
+<div class="note">The both-Mode gestures don't clash: a <b>quick tap</b> of both = hold both; both held + a <b>left key 1-5</b> = quality; both held + <b>right B</b> = Recursive Feedback; both held <b>1 second</b> with no key = Dual Looper ↔ Euclid.</div>
 
 <h2 id="recipes">9. Recipes</h2>
 <h3>Infinite drone bed</h3><p>DECAY in the 100 % zone, MIX at ¾. Play a chord, let it build, then tap Mode to hold it. Play over it with MIX lowered.</p>
@@ -313,15 +338,39 @@ body = f'''
 <p>In Terminal, from the project folder (<code>~/Desktop/Software/Mengqi_wingie2</code>):</p>
 <pre>brew install esptool                       # once
 ls /dev/cu.*                               # plug the Wingie2 in; find usbserial-…
-PORT=/dev/cu.usbserial-210                 # your port
+PORT=/dev/cu.usbserial-10                  # your port
 cd dist
 esptool --chip esp32 --port $PORT --baud 115200 read-flash 0 0x400000 wingie2-stock-backup.bin   # backup, ~6 min
 esptool --chip esp32 --port $PORT --baud 460800 write-flash --flash-mode dio --flash-freq 80m --flash-size 4MB \\
   0x1000 bootloader.bin 0x8000 partitions.bin 0xe000 boot_app0.bin 0x10000 Wingie2App.bin</pre>
+<p>If the OSC bridge is running, stop it first (Ctrl-C, or <code>bash tools/osc_bridge_autostart.sh stop</code>): it holds the USB port. Updates only need the app: <code>esptool --chip esp32 --port $PORT --baud 460800 write-flash 0x10000 Wingie2App.bin</code></p>
 <p>Check it is running (type <code>info</code> or <code>status</code>, quit with Ctrl-]):</p>
 <pre>$(brew --prefix esptool)/libexec/bin/python -m serial.tools.miniterm --rts 0 --dtr 0 $PORT 115200</pre>
 <p><b>Back to the stock firmware</b>: Meng Qi's web flasher at <a href="https://wingie.wingpinger.com">wingie.wingpinger.com</a>, or write your backup: <code>esptool --chip esp32 --port $PORT write-flash 0 wingie2-stock-backup.bin</code>. Nothing is written at 0x9000, where the stock firmware keeps its saved settings.</p>
 <p>After changing the code: <code>tests/run_tests.sh</code>, then <code>tools/build_firmware.sh $PORT</code> (arduino-cli, ESP32 core 2.0.4).</p>
+
+<h2 id="osc">11b. Controlling video software (OSC over USB)</h2>
+<p>The Wingie2 can stream every key, Mode button, fader, switch, LED, its sound levels and loop positions over the USB cable. A small bridge on the Mac turns that into OSC for TouchDesigner (or any OSC software). Close miniterm first, then:</p>
+<pre>$(brew --prefix esptool)/libexec/bin/python tools/wingie_osc_bridge.py</pre>
+<p>Add <code>--print</code> to see every message. Ctrl-C quits. In TouchDesigner add an <b>OSC In CHOP</b> with Network Port 7000 and an empty Local Address (or 127.0.0.1); the status text arrives in an <b>OSC In DAT</b>.</p>
+<p><b>Always on:</b> <code>bash tools/osc_bridge_autostart.sh install</code> runs the bridge in the background at every login; it finds the Wingie2 when you plug it in. Before flashing or using miniterm: <code>bash tools/osc_bridge_autostart.sh stop</code>, afterwards <code>bash tools/osc_bridge_autostart.sh start</code>. <code>… log</code> shows what it prints, <code>… uninstall</code> removes it.</p>
+<p><b>Console log:</b> the bridge saves every key, Mode press, switch and MIDI note the Wingie2 reads, with the time, in <code>~/Library/Logs/wingie2_console.log</code> (the last hour). Watch it live with <code>bash tools/osc_bridge_autostart.sh log</code>. If the loop changes by itself, save the last 10 minutes to the Desktop and send it:</p>
+<pre>$(brew --prefix esptool)/libexec/bin/python tools/wingie_osc_bridge.py --last 10 > ~/Desktop/wingie_log.txt</pre>
+<table><tr><th>address</th><th>value</th></tr>
+<tr><td>/wingie/L/key/C … /wingie/R/key/B (Cs = C#)</td><td>1 pressed, 0 released</td></tr>
+<tr><td>/wingie/L/mode, /wingie/R/mode</td><td>1 held, 0 released</td></tr>
+<tr><td>/wingie/L/oct, /wingie/R/oct</td><td>-1, 0, 1</td></tr>
+<tr><td>/wingie/fader/mix, /decay, /volume</td><td>0..1</td></tr>
+<tr><td>/wingie/source</td><td>0 mic, 1 line</td></tr>
+<tr><td>/wingie/appmode</td><td>0 Dual Looper, 1 Euclid, 2 Recursive</td></tr>
+<tr><td>/wingie/L/led, /wingie/R/led</td><td>0 red, 1 purple, 2 yellow, 3 white</td></tr>
+<tr><td>/wingie/L/in, /R/in, /L/out, /R/out</td><td>peak level 0..1, 30 times a second</td></tr>
+<tr><td>/wingie/L/pos, /wingie/R/pos</td><td>loop position 0..1, 30 times a second</td></tr>
+<tr><td>/wingie/L/status, /wingie/R/status</td><td>status text, twice a second</td></tr>
+<tr><td>/wingie/L/step, /wingie/R/step</td><td>Euclid step 0..7 (-1 = not in Euclid)</td></tr>
+<tr><td>/wingie/L/chop, /wingie/R/chop</td><td>loop slice playing, 0..1 (slice 0 = 0, slice 7 = 1), holds during rests</td></tr>
+<tr><td>/wingie/L/chopnum, /wingie/R/chopnum</td><td>slice number 0..7, -1 = rest</td></tr>
+<tr><td>/wingie/L/hit, /wingie/R/hit</td><td>1 while a slice plays, 0 on a rest</td></tr></table>
 
 <h2 id="ref">12. Quick reference</h2>
 <table>
@@ -332,7 +381,8 @@ esptool --chip esp32 --port $PORT --baud 460800 write-flash --flash-mode dio --f
 <tr><td>Tap both Modes</td><td>Hold on/off, both sides on the same sample</td></tr>
 <tr><td>Mode + key</td><td>PLAY · REV · PING · CLEAR · &lt;GRID · GRID&gt; · SYNC · SLOWER · FASTER · RND · RND-AUTO · MONO</td></tr>
 <tr><td>Both Modes + left key 1-5</td><td>Recording quality (clears memory)</td></tr>
-<tr><td>Both Modes held 1 s</td><td>Euclid mode on/off</td></tr>
+<tr><td>Both Modes held 1 s</td><td>Dual Looper ↔ Euclid (from Recursive: back to the Dual Looper)</td></tr>
+<tr><td>Both Modes + right B</td><td>Recursive Feedback on / off</td></tr>
 <tr><td>MIX · DECAY · VOLUME</td><td>Dry/wet · Feedback · Delay feed</td></tr>
 </table>
 <p class="sub" style="margin-top:30px">Based on the 4ms Dual Looping Delay idea, running on Meng Qi's Wingie2 hardware. Firmware and emulator: Mengqi_wingie2 project, December 2026.</p>
