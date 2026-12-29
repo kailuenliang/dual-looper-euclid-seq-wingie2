@@ -23,6 +23,7 @@ before you flash it, and an illustrated **[instruction manual](docs/manual.html)
 | `firmware/Wingie2App/` | the Arduino sketch that runs the app on the Wingie2 (ESP32 + AC101 codec) |
 | `dist/` | ready-to-flash firmware images |
 | `tests/` | host tests: run the app off-line, check behaviour, render WAV files |
+| `plugins/recursive-feedback/` | the Recursive Feedback mode as a VST3 / Audio Unit plugin for Ableton Live: [install and use](plugins/recursive-feedback/INSTALL.md) |
 | `docs/` | instruction manual, hardware notes, screenshots |
 | `tools/` | scripts: emulator, firmware build, manual generator, OSC bridge for video software |
 

@@ -1,0 +1,142 @@
+// Checks the plugin engine against the Wingie2 app itself, and the sample-rate conversion.
+#include "../../../tests/sim.h"
+#include "../source/Engine.h"
+#include <cstdlib>
+#include <limits>
+
+static int ok = 0, bad = 0;
+#define CHECK(c, ...) do { if (c) ok++; else { bad++; printf("FAIL line %d: %s  ", __LINE__, #c); } if (!(c)) { printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static float src(int ch, long i) {   // bursts of a saw + noise, different left and right
+  static uint32_t r = 1;
+  (void)r;
+  const double t = i / 44100.0;
+  if (std::fmod(t, 1.7) > 0.4) return 0.f;
+  uint32_t h = (uint32_t)i * 2654435761u + (uint32_t)ch * 977u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+  return (float)(0.3 * (2 * std::fmod(t * (ch ? 165.0 : 110.0), 1.0) - 1) + 0.05 * (h / 2147483648.0 - 1));
+}
+
+// Run the real firmware app into Recursive with its key combo, then feed both the same input.
+static void sameAsWingie() {
+  auto app = std::make_unique<W2App>();
+  static std::vector<uint8_t> ram(136 * 1024);
+  w2::ChunkPool pool;
+  for (size_t o = 0; o + w2::kChunkBytes <= ram.size(); o += w2::kChunkBytes) pool.add(ram.data() + o);
+  app->init(w2::kSampleRate, pool);
+  w2::Panel p{}; w2::Leds l{};
+  p.fader[0] = 0.5f; p.fader[1] = 0.6f; p.fader[2] = 0.82f;
+  long blk = 700;
+  float z[64] = {0}, a[64], b[64];
+  auto ctl = [&] { p.ms = (uint32_t)(blk * 64 * 1000.0 / 44100); app->control(p, l); };
+  auto quiet = [&](int n) { for (int i = 0; i < n; i++) { ctl(); app->process(z, z, a, b, 64); blk++; } };
+  quiet(50); p.mode[0] = p.mode[1] = true; quiet(20); p.key[1][11] = true;
+  auto e = std::make_unique<rfp::Engine>();
+  e->set.bpm = 150.f; e->set.gain = 0.6f; e->set.feed = 0.82f; e->set.mix = 0.5f;
+  for (auto &s : e->set.side) s = rfp::SideSettings();
+  double worst = 0, energy = 0;
+  long i0 = 0; int hold = 0; bool held = true;
+  auto press = [&](int s, int k, bool shift) { p.key[s][k] = true; if (shift) p.mode[s] = true; hold = 30; held = true; };
+  for (int n = 0; n < 60 * 44100 / 64; n++) {
+    const int sec = 44100 / 64;
+    if (held && hold-- <= 0 && n > 40) { for (auto &s : p.key) for (bool &k : s) k = false; p.mode[0] = p.mode[1] = false; held = false; }
+    // the same changes on both, on the same block
+    if (n == 5 * sec) { press(0, 7, false); e->set.side[0].note = 7; }
+    if (n == 8 * sec) { p.oct[1] = 1; e->set.side[1].octave = 1; }
+    if (n == 11 * sec) { press(1, 4, true); e->set.side[1].comp = 2; }
+    if (n == 14 * sec) { press(0, 9, true); e->retune(0); }
+    if (n == 17 * sec) { press(1, 11, true); e->set.mono = false; }
+    if (n == 20 * sec) press(0, 5, true);
+    if (n == 21 * sec) { press(0, 2, false); e->set.side[0].overtone = 3; }
+    if (n == 24 * sec) { press(0, 7, true); e->set.side[0].glide = 2; }
+    if (n == 30 * sec) { press(1, 3, true); e->clear(1); }
+    if (n == 35 * sec) { press(1, 0, true); e->set.side[1].on = false; }
+    if (n == 38 * sec) { press(1, 0, true); e->set.side[1].on = true; }
+    if (n == 42 * sec) { p.fader[0] = 0.8f; e->set.mix = 0.8f; p.fader[1] = 0.9f; e->set.gain = 0.9f; }
+    float x[2][64], c[64], d[64];
+    for (int i = 0; i < 64; i++) { x[0][i] = src(0, i0 + i); x[1][i] = src(1, i0 + i); }
+    i0 += 64;
+    ctl(); app->process(x[0], x[1], a, b, 64); blk++;
+    e->tick(x[0], x[1], c, d);
+    for (int i = 0; i < 64; i++) {
+      worst = std::max({worst, (double)std::fabs(a[i] - c[i]), (double)std::fabs(b[i] - d[i])});
+      energy += c[i] * c[i];
+    }
+  }
+  CHECK(app->altActive() == 2, "app not in Recursive");
+  CHECK(energy > 100, "silent");
+  CHECK(worst == 0.0, "largest difference %g", worst);
+  printf("against the Wingie2 app, 60 s: largest difference %g\n", worst);
+}
+
+static void rates() {
+  for (int hr : {22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000}) {
+    auto e = std::make_unique<rfp::Engine>();
+    e->prepare(hr);
+    e->set.mix = 0.f; e->set.feed = 0.f; e->set.gain = 0.f; e->set.mono = false;   // dry only
+    std::vector<float> in((size_t)hr * 2), l(in.size()), r(in.size());
+    for (size_t i = 0; i < in.size(); i++) in[i] = 0.01f * (float)std::sin(2 * 3.14159265358979 * 997.0 * (double)i / hr);
+    static const int sizes[] = {1, 17, 64, 100, 512, 33, 1024};
+    size_t at = 0; int k = 0;
+    while (at < in.size()) { int n = (int)std::min<size_t>((size_t)sizes[k++ % 7], in.size() - at); e->process(&in[at], &in[at], &l[at], &r[at], n); at += (size_t)n; }
+    CHECK(e->underruns() == 0, "rate %d underruns %d", hr, e->underruns());
+    double err = 0, sig = 0; const size_t L = (size_t)e->latency();
+    for (size_t i = in.size() / 2; i < in.size(); i++) { double d = l[i] - in[i - L]; err += d * d; sig += in[i] * in[i]; }
+    const double db = 10 * std::log10(err / sig + 1e-20);
+    CHECK(db < -60, "rate %d error %.1f dB", hr, db);
+    printf("%6d Hz: latency %3d samples (%.1f ms), dry error %.0f dB\n", hr, (int)L, 1000.0 * (double)L / hr, db);
+  }
+  // no aliasing: 30 kHz at 96 kHz must vanish, 15 kHz must pass
+  for (double f : {15000.0, 30000.0}) {
+    auto e = std::make_unique<rfp::Engine>(); e->prepare(96000);
+    e->set.mix = 0.f; e->set.feed = 0.f; e->set.gain = 0.f; e->set.mono = false;
+    std::vector<float> x(96000), l(x.size()), r(x.size());
+    for (size_t i = 0; i < x.size(); i++) x[i] = 0.01f * (float)std::sin(2 * 3.14159265358979 * f * (double)i / 96000);
+    e->process(x.data(), x.data(), l.data(), r.data(), (int)x.size());
+    double a = 0, b = 0; for (size_t i = 48000; i < x.size(); i++) { a += l[i] * l[i]; b += x[i] * x[i]; }
+    const double db = 10 * std::log10(a / b + 1e-20);
+    printf("%.0f Hz at 96 kHz: %.1f dB\n", f, db);
+    CHECK(f < 20000 ? std::fabs(db) < 0.2 : db < -70, "%.1f dB", db);
+  }
+}
+
+// The echo must land on Live's grid at every sample rate and tempo.
+static void tempo() {
+  for (int hr : {44100, 48000, 96000}) for (float bpm : {97.3f, 120.f, 174.f}) {
+    auto e = std::make_unique<rfp::Engine>(); e->prepare(hr);
+    e->set.bpm = bpm; e->set.mix = 1.f; e->set.gain = 0.f; e->set.feed = 0.8f;
+    for (auto &s : e->set.side) { s.ring = 0.f; s.reverb = 0.f; s.delaySteps = 8; }
+    e->set.gain = 0.3f;
+    const size_t N = (size_t)hr * 6; std::vector<float> x(N), l(N), r(N);
+    const size_t hit = (size_t)hr * 5 / 2;
+    for (int i = 0; i < hr / 100; i++) x[hit + (size_t)i] = 0.8f;
+    e->process(x.data(), x.data(), l.data(), r.data(), (int)N);
+    size_t first = 0; float pk = 0;
+    for (size_t i = hit; i < hit + (size_t)(hr * 60 / bpm * 1.5); i++) pk = std::max(pk, std::fabs(l[i]));
+    for (size_t i = hit; i < N; i++) if (std::fabs(l[i]) > 0.25f * pk) { first = i; break; }
+    const double got = (double)(first - hit - (size_t)e->latency()) / hr * 1000, want = 60000.0 / bpm;
+    CHECK(std::fabs(got - want) < 2.5, "%d Hz %.1f bpm: echo after %.2f ms, beat %.2f ms", hr, bpm, got, want);
+  }
+}
+
+static void robust() {
+  auto e = std::make_unique<rfp::Engine>(); e->prepare(48000);
+  std::vector<float> x(48000), l(x.size()), r(x.size());
+  x[100] = std::numeric_limits<float>::quiet_NaN(); x[200] = std::numeric_limits<float>::infinity(); x[300] = -1e30f;
+  e->set.gain = 1.f; e->set.feed = 1.f;
+  bool fin = true; float mx = 0;
+  for (int pass = 0; pass < 20; pass++) {
+    e->process(x.data(), x.data(), l.data(), r.data(), 48000);
+    std::fill(x.begin(), x.end(), 0.f);
+    for (float v : l) { fin = fin && std::isfinite(v); if (pass > 0) mx = std::max(mx, std::fabs(v)); }
+    if (pass == 8) e->prepare(96000);      // rate change must not wipe the loops
+    if (pass == 12) { e->set.bpm = 20.f; e->set.side[0].delaySteps = 64; }   // longer than the memory
+  }
+  CHECK(fin, "NaN got into the loop"); CHECK(mx <= 1.3f, "peak %g", mx); CHECK(mx > 0.01f, "loop died");
+  CHECK(e->meters[0].clamped.load(), "not clamped"); CHECK(!e->meters[1].clamped.load(), "clamped");
+}
+
+int main() {
+  sameAsWingie(); rates(); tempo(); robust();
+  printf("%d/%d checks passed\n", ok, ok + bad);
+  return bad ? 1 : 0;
+}

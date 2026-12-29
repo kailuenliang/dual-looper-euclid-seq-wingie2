@@ -1,0 +1,48 @@
+# Builds the Recursive Feedback plugin for macOS (Apple Silicon + Intel), tests it, and packs it.
+name: Recursive Feedback plugin
+on:
+  push:
+    paths: ['plugins/recursive-feedback/**', 'apps/dld/**', 'core/**', '.github/workflows/recursive-feedback.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: recursive-feedback-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: plugins/recursive-feedback
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -G Xcode
+          cmake --build build --config Release --parallel --target \
+            RecursiveFeedback_VST3 RecursiveFeedback_AU RecursiveFeedback_Standalone engine_test plugin_test
+      - name: Engine and plugin tests
+        run: |
+          build/Release/engine_test
+          $(find build -name plugin_test -type f -perm -u+x | grep Release | head -1) shots
+      - name: Pack
+        run: ./pack_mac.sh build
+      - name: Validate (pluginval, auval)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/VST3 ~/Library/Audio/Plug-Ins/Components
+          cp -R "dist/Recursive Feedback.vst3" ~/Library/Audio/Plug-Ins/VST3/
+          cp -R "dist/Recursive Feedback.component" ~/Library/Audio/Plug-Ins/Components/
+          curl -fsSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --validate ~/Library/Audio/Plug-Ins/VST3/"Recursive Feedback.vst3"
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumf RcFb Kail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Recursive-Feedback-macOS
+          path: |
+            plugins/recursive-feedback/dist/*.zip
+            plugins/recursive-feedback/shots
