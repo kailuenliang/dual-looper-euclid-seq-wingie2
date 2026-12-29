@@ -34,7 +34,7 @@ APVTS::ParameterLayout Processor::layout() {
     out.add(std::make_unique<AudioParameterInt>(ParameterID{id::of(s, id::delay), 1}, n + "Delay", 1, 64, 8,
       AudioParameterIntAttributes().withStringFromValueFunction([](int v, int) {
         const int whole = v / 8, over = v % 8, d = over % 4 == 0 ? 4 : over % 2 == 0 ? 2 : 1, part = over / d;
-        String t; if (whole) t << whole; if (whole && part) t << " "; if (part) t << part << "/" << 8 / d;
+        String t; if (whole) t << whole; if (whole && part) t << "  "; if (part) t << part << "/" << 8 / d;
         return t + (v <= 8 ? " beat" : " beats");
       }).withValueFromStringFunction([](const String &t) {
         // "2", "1.5", "3/8", "1 3/8", with or without "beats"

@@ -4,6 +4,8 @@ Recursive Feedback is the Wingie2's third mode as a plugin: two feedback loops (
 delay, ring modulator, reverb, filter and VCA, going back into the delay. A compressor inside each
 loop keeps it from running away. It runs the same loop code as the Wingie2 firmware.
 
+![Recursive Feedback](../../docs/recursive-feedback-plugin.png)
+
 You need a Mac with macOS 11 or later (Apple Silicon or Intel) and Ableton Live 11 or 12.
 
 ## Install
