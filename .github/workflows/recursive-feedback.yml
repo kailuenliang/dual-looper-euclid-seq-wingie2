@@ -2,7 +2,7 @@
 name: Recursive Feedback plugin
 on:
   push:
-    paths: ['plugins/recursive-feedback/**', 'apps/dld/**', 'core/**', '.github/workflows/recursive-feedback.yml']
+    paths: ['plugins/recursive-feedback/**', '!plugins/recursive-feedback/prototype/**', 'apps/dld/**', 'core/**', '.github/workflows/recursive-feedback.yml']
   workflow_dispatch:
 permissions:
   contents: read
