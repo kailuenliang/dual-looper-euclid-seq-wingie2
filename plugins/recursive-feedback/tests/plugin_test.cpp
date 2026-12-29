@@ -89,7 +89,11 @@ int main(int argc, char **argv) {
       for (int i = 0; i < 20; i++) { run(w, 0.033, true); e->step(); }
       const auto t0 = juce::Time::getMillisecondCounterHiRes();
       auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.f);
-      std::cout << name << " drawn in " << juce::Time::getMillisecondCounterHiRes() - t0 << " ms" << std::endl;
+      const auto t2 = juce::Time::getMillisecondCounterHiRes();
+      { Disc d(w, e->styleForTest(), 0); d.setSize(290, 290); const auto t1 = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < 20; i++) d.createComponentSnapshot(d.getLocalBounds(), true, 2.f);
+        std::cout << name << " one disc " << (juce::Time::getMillisecondCounterHiRes() - t1) / 20 << " ms" << std::endl; }
+      std::cout << name << " with one-off setup, drawn in " << t2 - t0 << " ms" << std::endl;
       auto f = dir.getChildFile(name + ".png"); f.deleteFile(); juce::FileOutputStream os(f); juce::PNGImageFormat().writeImageToStream(img, os);
     };
     auto fresh = make(); shot(*fresh, "start", 1);

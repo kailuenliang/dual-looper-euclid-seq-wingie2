@@ -105,6 +105,7 @@ class Editor : public juce::AudioProcessorEditor, private juce::Timer {
   ~Editor() override;
   void resized() override;
   void step() { panel_.step(); }
+  Style &styleForTest() { return style_; }
  private:
   void timerCallback() override { step(); }
   Processor &p_;

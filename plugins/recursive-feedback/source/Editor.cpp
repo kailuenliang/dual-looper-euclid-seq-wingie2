@@ -180,14 +180,17 @@ void Disc::paint(Graphics &g) {
       const float a1 = a + lean * len / (r0 + len);
       const Point<float> p0{c.x + r0 * std::cos(a), c.y + r0 * std::sin(a)},
                          p1{c.x + (r0 + len) * std::cos(a1), c.y + (r0 + len) * std::sin(a1)};
-      auto &dst = (amp > 0.12f ? loud : quiet)[jlimit(0, shades - 1, (int)(shine * shades))];
-      dst.startNewSubPath(p0); dst.lineTo(p1);
+      // drawn as thin filled bars: much cheaper than stroking a thousand lines
+      const bool strong = amp > 0.12f;
+      auto w = p1 - p0; w = Point<float>(-w.y, w.x) * ((strong ? 1.15f : 0.6f) / jmax(0.01f, w.getDistanceFromOrigin()));
+      (strong ? loud : quiet)[jlimit(0, shades - 1, (int)(shine * shades))].addQuadrilateral(
+          p0.x - w.x, p0.y - w.y, p1.x - w.x, p1.y - w.y, p1.x + w.x, p1.y + w.y, p0.x + w.x, p0.y + w.y);
     }
   }
   for (int k = 0; k < shades; k++) {
     const float s = (float)k / (shades - 1);
-    if (!quiet[k].isEmpty()) { g.setColour(Colour::greyLevel(0.52f + 0.42f * s)); g.strokePath(quiet[k], PathStrokeType(1.2f)); }
-    if (!loud[k].isEmpty()) { g.setColour(Colour::greyLevel(0.08f + 0.9f * s * s)); g.strokePath(loud[k], PathStrokeType(2.3f)); }
+    if (!quiet[k].isEmpty()) { g.setColour(Colour::greyLevel(0.52f + 0.42f * s)); g.fillPath(quiet[k]); }
+    if (!loud[k].isEmpty()) { g.setColour(Colour::greyLevel(0.08f + 0.9f * s * s)); g.fillPath(loud[k]); }
   }
 
   // the label

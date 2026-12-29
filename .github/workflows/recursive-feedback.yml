@@ -17,7 +17,7 @@ jobs:
       run:
         working-directory: plugins/recursive-feedback
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: |
           cmake -S . -B build -G Xcode
@@ -39,10 +39,14 @@ jobs:
           pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --validate ~/Library/Audio/Plug-Ins/VST3/"Recursive Feedback.vst3"
           killall -9 AudioComponentRegistrar || true
           auval -v aumf RcFb Kail
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: The plugin, ready to download
+        uses: actions/upload-artifact@v7
         with:
-          name: Recursive-Feedback-macOS
-          path: |
-            plugins/recursive-feedback/dist/*.zip
-            plugins/recursive-feedback/shots
+          path: plugins/recursive-feedback/dist/Recursive-Feedback-macOS.zip
+          archive: false
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: plugins/recursive-feedback/shots

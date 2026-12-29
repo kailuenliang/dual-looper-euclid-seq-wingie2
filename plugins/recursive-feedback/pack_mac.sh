@@ -10,7 +10,8 @@ for x in dist/Recursive\ Feedback.*; do
   codesign --verify --deep --strict "$x"
 done
 lipo -archs "dist/Recursive Feedback.vst3/Contents/MacOS/Recursive Feedback"
-cp -R dist/Recursive\ Feedback.* INSTALL.md dist/zip/
+cp -R dist/Recursive\ Feedback.* dist/zip/
+grep -v '^!\[' INSTALL.md > dist/zip/INSTALL.md
 cp install.sh dist/zip/
 mv dist/zip "dist/Recursive Feedback"
 (cd dist && ditto -c -k --keepParent "Recursive Feedback" Recursive-Feedback-macOS.zip)
