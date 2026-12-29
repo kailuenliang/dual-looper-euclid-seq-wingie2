@@ -286,7 +286,7 @@ body = f'''
 </ul>
 
 <h2 id="recursive">7b. Recursive Feedback <span class="tag b">both Modes + right B</span></h2>
-<p><b>Hold both Mode buttons and press B on the bottom (right) row</b> to get here; the same combo, or both Modes held 1 s, goes back to the Dual Looper. The third mode, after Jaap Vink's feedback patch. Each side is one loop: <b>delay → ring mod → reverb → VCA → back into the delay</b>. An envelope follower watches the loop and turns the VCA down as it gets louder, so the loop regulates itself instead of screaming. Each time the loop swells, a comparator and sample and hold retune the ring mod carrier to a new, free pitch (up to an octave either way), so the sound keeps reorganising itself. A tiny noise floor in the reverb lets the loop grow from almost nothing; the mic or line input gets it going faster.</p>
+<p><b>Hold both Mode buttons and press B on the bottom (right) row</b> to get here; the same combo, or both Modes held 1 s, goes back to the Dual Looper. The third mode, after Jaap Vink's feedback patch. Each side is one loop: <b>delay → ring mod → reverb → filter → VCA → back into the delay</b>. An envelope follower watches the loop and turns the VCA down as it gets louder, so the loop regulates itself instead of screaming. Each time the loop swells, a comparator and sample and hold retune the ring mod carrier to a new, free pitch (up to an octave either way), so the sound keeps reorganising itself. A tiny noise floor in the reverb lets the loop grow from almost nothing; the mic or line input gets it going faster.</p>
 <table>
 <tr><th>Control</th><th>Recursive Feedback</th></tr>
 <tr><td>Key</td><td>Carrier pitch, C4 … B4 (top row = left loop, bottom row = right loop)</td></tr>
@@ -299,11 +299,14 @@ body = f'''
 <tr><td>Mode + MIX fader</td><td>Ring mod amount: bottom = plain echo, top = full ring mod on every pass (starts at 50%). Mix stays where it was until the fader passes it again.</td></tr>
 <tr><td>Mode + third fader</td><td>Reverb amount in the loop (starts at 60%). The input feed stays where it was until the fader passes it again.</td></tr>
 <tr><td>Mode + E</td><td>COMP: compression light → medium → hard → max (starts at medium). Light lets the loop get loud and saturate; max keeps it quiet and tight.</td></tr>
+<tr><td>Mode + F</td><td>FILTER: the keys switch to playing a resonant filter inside the loop (LED purple). Key 1-12 = overtone 1-12 of the carrier note (key 2 = an octave up, 3 = an octave and a fifth, 4 = two octaves...). Press the same key again to open the filter. Mode + F again = keys set the carrier.</td></tr>
+<tr><td>Mode + G</td><td>GLIDE: how slowly the filter moves to a new overtone: 2 s → 20 s → 60 s (starts at 20 s).</td></tr>
 <tr><td>Mode + C</td><td>PLAY: loop on/off (off = LED off)</td></tr>
 <tr><td>Mode + D#</td><td>CLEAR: silence the loop</td></tr>
 <tr><td>Mode + A</td><td>RND: retune the carrier now</td></tr>
-<tr><td>Mode + B</td><td>MONO L+R</td></tr>
+<tr><td>Mode + B</td><td>MONO L+R. On by default in Recursive: both sides get the same input (L+R mixed). Tap for stereo. Separate from the looper's MONO setting.</td></tr>
 </table>
+<p><b>Slow filter drones, after Éliane Radigue.</b> Radigue set her ARP 2500's oscillators once for a whole piece and made every change by hand, slowly, with filters picking out partials of the sound. To get there: turn the ring mod down (Mode + MIX fader), pick a carrier note, press Mode + F, then press an overtone key and let the filter glide (Mode + G for 60 s). Only the partials near the filter keep feeding back, so the loop settles into a singing overtone of the drone. Overtones 2, 3, 4 and 6 give octaves and fifths; 5 and 7 give the more unusual thirds and sevenths. Move to a new overtone every minute or two.</p>
 <ul>
 <li><b>Starts fresh:</b> entering Recursive Feedback erases the looper's loops, and all of the memory becomes the delay (up to about 1.5 s per side). Going back to the Dual Looper starts fresh too: the recursive sound fades out over 1.5 s, then the looper starts recording (the first echo comes one delay time later).</li>
 <li><b>LEDs:</b> both flicker purple on entering. Then yellow = running, white = the compressor is working hard, a short white blink = the carrier retuned, off = stopped. While you hold Mode it shows purple (red only if that loop is stopped).</li>

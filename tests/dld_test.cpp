@@ -800,6 +800,44 @@ int main() {
     }
     rfCombo(s);
     CHECK(s.global().rfind("RECURSIVE", 0) == 0 && s.status(0).rfind("RECURSIVE", 0) == 0, "both Modes + right B from Euclid: Recursive (%s | %s)", s.global().c_str(), s.status(0).c_str());
+    {   // FILTER (Mode + F): keys pick an overtone of the carrier; a resonant band-pass in the loop glides there
+      Sim f; faders(f, 1.0f, 0.8f, kFeed1); rfCombo(f);
+      f.input = [](int, double t) { return std::fmod(t, 3.0) < 0.3 ? (float)(0.2 * std::sin(2 * M_PI * 110 * t) * std::sin(2 * M_PI * 7 * t)) + 0.05f * (float)std::sin(2 * M_PI * 1234.5 * t * t) : 0.f; };
+      f.run(0.1); shift(f, 0, 7); shift(f, 0, 7);   // GLIDE 20 s -> 60 s -> 2 s
+      CHECK(f.status(0).find("[keys = FILTER]") == std::string::npos, "keys start on the carrier: %s", f.status(0).c_str());
+      shift(f, 0, 5);
+      CHECK(f.status(0).find("[keys = FILTER]") != std::string::npos, "Mode + F: keys play the filter: %s", f.status(0).c_str());
+      CHECK(std::string(dld::DualLoopingDelay::altShiftLabel(2, 5)) == "FILTER" && std::string(dld::DualLoopingDelay::altShiftLabel(2, 7)) == "GLIDE", "FILTER / GLIDE labels");
+      f.run(0.2); int led = 0; for (int i = 0; i < 20; i++) { f.run(0.01); if (f.leds.color[0] == w2::LED_PURPLE) led++; }
+      CHECK(led >= 15, "LED purple while the keys play the filter (%d/20)", led);
+      f.tapKey(0, 2);   // overtone 3 of C4 = 785 Hz
+      CHECK(f.status(0).find("C4") != std::string::npos && f.status(0).find("filter overtone 3") != std::string::npos && f.status(0).find("glide 2 s") != std::string::npos,
+            "key 3 = overtone 3, the carrier stays C4: %s", f.status(0).c_str());
+      f.run(12.0);
+      size_t a = f.outL.size(); f.run(2.0);
+      double on = Sim::toneAmp(f.outL, a, f.at(2.0), 785), rms = Sim::rms(f.outL, a, f.outL.size());
+      bool finite = true; for (size_t i = a; i < f.outL.size(); i++) if (!std::isfinite(f.outL[i]) || std::fabs(f.outL[i]) > 1.01f) finite = false;
+      CHECK(finite && rms > 0.02 && on > 0.3 * rms, "the loop sings on overtone 3 (785 Hz %.3f of rms %.3f)", on, rms);
+      f.tapKey(0, 2); f.run(0.1);
+      CHECK(f.status(0).find("filter overtone") == std::string::npos, "same key again opens the filter: %s", f.status(0).c_str());
+      shift(f, 0, 5); f.tapKey(0, 9);
+      CHECK(f.status(0).find("A4") != std::string::npos, "Mode + F again: keys set the carrier: %s", f.status(0).c_str());
+    }
+    {   // Recursive: both sides get the same (mono) input by default; Mode + B toggles it; the looper's MONO is separate
+      Sim m; faders(m, 1.0f, 0.5f, kFeed1);
+      CHECK(m.global().find("input stereo") != std::string::npos, "looper starts stereo: %s", m.global().c_str());
+      rfCombo(m);
+      CHECK(m.global().find("input mono") != std::string::npos, "Recursive starts with mono input: %s", m.global().c_str());
+      m.input = [](int ch, double t) { return ch ? 0.f : (float)(0.3 * std::sin(2 * M_PI * 330 * t)); };   // left input only
+      m.run(1.5); size_t a0 = m.outR.size(); m.run(0.5);
+      CHECK(Sim::rms(m.outR, a0, m.outR.size()) > 0.02, "left-only input reaches the right loop (%.3f)", Sim::rms(m.outR, a0, m.outR.size()));
+      shift(m, 1, 11);
+      CHECK(m.global().find("input stereo") != std::string::npos, "Mode + B: stereo in Recursive: %s", m.global().c_str());
+      rfCombo(m); m.run(1.6);
+      CHECK(m.global().find("input stereo") != std::string::npos, "back in the looper: its own MONO setting (stereo): %s", m.global().c_str());
+      rfCombo(m);
+      CHECK(m.global().find("input mono") != std::string::npos, "entering Recursive again: mono again: %s", m.global().c_str());
+    }
     CHECK(s.app.altActive() == 2, "emulator labels switch to the recursive set");
     CHECK(std::string(dld::DualLoopingDelay::altShiftLabel(2, 4)) == "COMP" && std::string(dld::DualLoopingDelay::altFaderLabel(2, 1)) == "Loop gain", "recursive labels");
     // starts fresh: the looper's memory is erased and all of it becomes the delay
