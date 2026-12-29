@@ -15,7 +15,7 @@ inline void *operator new(size_t, void *p) noexcept { return p; }
 alignas(16) static unsigned char g_storage[sizeof(rfp::Engine)];
 static rfp::Engine *g_e = nullptr;
 static constexpr int kShared = 16, kSide = 10, kN = rfp::kMaxLoops, kMeters = 7;
-static float g_params[kShared + kN * kSide + kN * kN], g_meters[kN * kMeters];
+static float g_params[kShared + kN * kSide + 2 * kN * kN], g_meters[kN * kMeters];
 static float g_in[2][w2::kBlock], g_out[rfp::Engine::kMaxOuts][w2::kBlock];
 
 EXPORT(rf_init) void rf_init() { g_e = new (g_storage) rfp::Engine(); }
@@ -36,6 +36,7 @@ EXPORT(rf_apply) void rf_apply() {
     d.ring = p[5]; d.reverb = p[6]; d.comp = (int)p[7]; d.overtone = (int)p[8]; d.glide = (int)p[9];
   }
   for (int a = 0; a < kN; a++) for (int b = 0; b < kN; b++) e.matrix[(size_t)a][(size_t)b] = (uint8_t)*p++;
+  for (int a = 0; a < kN; a++) for (int b = 0; b < kN; b++) e.amount[(size_t)a][(size_t)b] = *p++;
 }
 EXPORT(rf_tick) void rf_tick() {
   float *o[rfp::Engine::kMaxOuts]; for (int c = 0; c < rfp::Engine::kMaxOuts; c++) o[c] = g_out[c];

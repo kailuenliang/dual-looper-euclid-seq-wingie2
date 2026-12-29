@@ -32,6 +32,7 @@ enum Link : uint8_t {
 enum Outputs { STEREO_MIX = 0, IN_PAIRS, SEPARATE };   // what the main output carries: all loops, loops 1 + 2, loop 1
 enum Patch { RING = 0, PAIRS, ALL, OWN, PATCHES };
 using Matrix = std::array<std::array<uint8_t, kMaxLoops>, kMaxLoops>;   // [from][to]
+using Amounts = std::array<std::array<float, kMaxLoops>, kMaxLoops>;    // [from][to], 0..1: how strong each connection is
 
 inline void fillPatch(Matrix &m, int patch, int loops) {
   if (patch == OWN) return;
@@ -71,9 +72,11 @@ struct Settings {
   int loops = 2;
   float cross = 0.f, character = 0.3f;
   Matrix matrix{};
+  Amounts amount{};
   int outputs = STEREO_MIX;
   Tune tune;
   SideSettings side[kMaxLoops];
+  Settings() { for (auto &row : amount) row.fill(1.f); }
 };
 
 // What the screen draws: every ring is one pass through the delay, the angle is the time inside it.
@@ -278,8 +281,9 @@ class Engine {
       float gain = 1.f, semis = 0.f, time = 0.f;
       int into = 0;                                     // many sources share, so all-to-all doesn't smother
       for (int f = 0; f < loops; f++) into += d < loops && f != d && set.matrix[(size_t)f][(size_t)d] != OFF;
-      const float x = crossS_ / std::sqrt((float)(into ? into : 1));
+      const float share = crossS_ / std::sqrt((float)(into ? into : 1));
       for (int f = 0; f < kMaxLoops; f++) {
+        const float x = share * set.amount[(size_t)f][(size_t)d];
         float tone = 0.f, fm = 0.f, feed = 0.f, level = 0.f, pitch = 0.f, bend = 0.f;
         const int link = f == d || f >= loops || d >= loops ? (int)OFF : (int)set.matrix[(size_t)f][(size_t)d];
         switch (link) {

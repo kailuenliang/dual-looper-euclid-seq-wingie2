@@ -6,7 +6,7 @@ class RecursiveFeedback extends AudioWorkletProcessor {
     this.x = new WebAssembly.Instance(new WebAssembly.Module(o.processorOptions.wasm), {}).exports;
     this.x.rf_init();
     const f = (p, n) => new Float32Array(this.x.memory.buffer, p, n);
-    this.params = f(this.x.rf_params(), 160);
+    this.params = f(this.x.rf_params(), 224);
     this.in = [0, 1].map((c) => f(this.x.rf_in(c), 64));
     this.out = [...Array(10)].map((_, c) => f(this.x.rf_out(c), 64));
     this.held = this.out.map(() => new Float32Array(64));

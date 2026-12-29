@@ -14,7 +14,7 @@ WASM="$(mktemp)"; trap 'rm -f "$WASM"' EXIT
 python3 - "$WASM" <<'PY'
 import base64, sys
 page = open('page.html').read()
-for mark, text in (('/*FONTS*/', open('fonts.css').read()), ('/*WORKLET*/', open('worklet.js').read()),
+for mark, text in (('/*WORKLET*/', open('worklet.js').read()),
                    ('/*WASM*/', base64.b64encode(open(sys.argv[1], 'rb').read()).decode())):
     assert page.count(mark) == 1, mark
     page = page.replace(mark, text)
