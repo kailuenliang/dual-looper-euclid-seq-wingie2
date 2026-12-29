@@ -157,6 +157,10 @@ shows.push(()=>{
     for(let a=0;a<n;a++)for(let b=0;b<n;b++){const e=el('div',a===b?'self':'x',grid);e.dataset.a=a;e.dataset.b=b;}}
   for(const e of grid.querySelectorAll('.x')){const a=+e.dataset.a,b=+e.dataset.b,k=m[a][b];v=S.patch===3?S.amount[a][b]:1,id=k+'/'+v+'/'+n;if(e.dataset.k!==id){e.dataset.k=id;const big=Math.min(34,w*.8);e.innerHTML=k?pin(KINDS[k],big*(.42+.58*v)):'<i></i>';}e.title=words()?`Loop ${a+1} ${says[k]} loop ${b+1}.${k?' Strength '+pct(v)+'.':''}`:'';}
 });
+// pull out every pin; on an empty board the same button puts them back
+let pulled=null;
+button('clear pins',[1009,40,22,22],()=>{if(matrix().flat().some(Boolean)){own();pulled=[S.links,S.amount];S.links=S.links.map(r=>r.map(()=>0));}else if(pulled)[S.links,S.amount]=pulled.map(m=>m.map(r=>[...r]));changed();},{pic:'clear',help:'Pull out every pin. Press again to put them back.'});
+text('clear',1002,64);text('pins',1006,77);
 cells(KINDS.slice(1),()=>brush-1,i=>brush=i+1,[RX,364,300,26],{pics:KINDS.slice(1),draw:pin,size:18,name:'kind of pin',help:'Pick a kind of pin, then push it into a hole. Click a pin to pull it out, drag it up or down to change its strength.'});
 KINDS.slice(1).forEach((k,i)=>{const t=text(k,RX+i*50,391);t.style.width='50px';t.style.textAlign='center';});
 cells(PATCHES,()=>S.patch,i=>{if(i===3&&S.patch!==3&&!S.links.flat().some(Boolean))S.links=matrix().map(r=>[...r]);S.patch=i;},[RX,414,300,26],{pics:PATCHES,name:'patch',help:'Ring: each loop acts on the next. Pairs: 1 and 2, 3 and 4. All: everyone on everyone. Own: what you painted.'});
@@ -217,6 +221,7 @@ const go=button('start or stop the sound',[40,560,34,34],()=>toggle(),{pic:'play
 text('play',40,596);text('loops',94,596);text('words',916,586);
 const count=el('div','',panel,[94,560]);count.id='count';count.setAttribute('role','group');count.setAttribute('aria-label','number of loops');
 for(let i=1;i<=N;i++){const b=el('button','',count);b.setAttribute('aria-label',Math.max(2,i)+' loops');b.onclick=()=>{S.loops=Math.max(2,i);changed();};shows.push(()=>{b.classList.toggle('on',i<=S.loops);b.setAttribute('aria-pressed',i===S.loops);});}
+button('clear all loops',[282,560,34,34],()=>{for(let s=0;s<N;s++)node?.port.postMessage({clear:s});},{pic:'clear',help:'Empties every loop at once. The settings stay.'});text('clear loops',282,596);
 const more=el('button','',panel,[966,576,34,34]);more.textContent='?';more.setAttribute('aria-label','show or hide the words');more.onclick=()=>showWords(!words());
 function showWords(v){document.body.classList.toggle('words',v);more.classList.toggle('on',v);more.setAttribute('aria-pressed',v);try{localStorage.setItem('rf-words',v?'1':'');}catch{}tips.forEach(f=>f());draw();fit();}
 // ---- the open loop's controls
@@ -246,9 +251,8 @@ cells(['stereo in','mono in'],()=>+S.mono,i=>S.mono=!!i,[440,16,170,24],{parent:
 const bpm=BT('',440,50);shows.push(()=>bpm.textContent='tempo '+S.bpm);slider('tempo',20,300,1,()=>S.bpm,v=>S.bpm=v,v=>v+' bpm',[520,48,90],{parent:bench,reset:120,help:'Delay times are counted in beats of this tempo.'});
 const rec=act('record',440,76,80,record,'Records what you hear into a WAV file, one channel for each output in use.');
 act('start over',524,76,86,()=>{S=fresh();changed();tell('Back to the starting settings.');},'Puts every setting back.');
-act('inputs off',40,116,96,()=>{S.side.forEach(d=>d.input=false);changed();},'The loops play on by themselves.');
-act('inputs on',140,116,90,()=>{S.side.forEach(d=>d.input=true);changed();},'');
-act('clear all',234,116,90,()=>{for(let s=0;s<N;s++)node?.port.postMessage({clear:s});},'');
+act('inputs off',40,116,134,()=>{S.side.forEach(d=>d.input=false);changed();},'The loops play on by themselves.');
+act('inputs on',184,116,134,()=>{S.side.forEach(d=>d.input=true);changed();},'');
 act('copy settings',328,116,120,async()=>{const t=JSON.stringify(S);try{await navigator.clipboard.writeText(t);tell('Copied. Paste it into the thread to keep it as a preset.');}catch{prompt('Copy this:',t);}},'Copies every setting as text.');
 act('paste settings',452,116,158,()=>{const t=prompt('Paste settings here:');if(!t)return;try{S=adopt(JSON.parse(t));changed();tell('Settings loaded.');}catch{tell('That is not a settings text. Use "copy settings" to make one.');}},'');
 TUNE.forEach(([k,t,a,b,r,help],i)=>{const x=650+(i%2)*184,y=14+(i>>1)*42;const v=BT('',x,y);slider(t,a,b,(b-a)/200,()=>S.tune[k],v=>S.tune[k]=v,v=>v.toFixed(2),[x,y+15,166],{parent:bench,help,reset:r});shows.push(()=>v.textContent=t+'  '+S.tune[k].toFixed(2));});
