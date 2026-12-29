@@ -1,0 +1,15 @@
+// The few pieces of the C++ library the engine uses, so plain clang can build it for the browser.
+#pragma once
+#include <stddef.h>
+namespace std {
+template <class T, size_t N> struct array {
+  T v[N];
+  T &operator[](size_t i) { return v[i]; }
+  const T &operator[](size_t i) const { return v[i]; }
+  T *data() { return v; }
+  T *begin() { return v; }
+  T *end() { return v + N; }
+  void fill(const T &x) { for (auto &e : v) e = x; }
+};
+template <class I, class T> void fill(I a, I b, T x) { for (; a != b; ++a) *a = x; }
+}

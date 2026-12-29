@@ -1,0 +1,12 @@
+#pragma once
+namespace std {
+enum memory_order { memory_order_relaxed };
+template <class T> struct atomic {     // everything runs on the audio thread here
+  T v;
+  atomic(T x = T()) : v(x) {}
+  T load(memory_order = memory_order_relaxed) const { return v; }
+  void store(T x, memory_order = memory_order_relaxed) { v = x; }
+  T operator=(T x) { return v = x; }
+  operator T() const { return v; }
+};
+}

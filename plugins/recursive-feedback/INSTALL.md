@@ -130,6 +130,13 @@ With two loops and **cross** at zero, the plugin gives exactly the same samples 
 converts to 44.1 kHz and back, and reports its delay (1.5 to 5 ms) so Live lines it up. The Wingie2's own
 microphones, preamp and converters are not modelled.
 
+## Try ideas in the browser first
+
+`prototype/recursive-feedback.html` is the same sound engine and screen as one web page. Open it in Chrome; nothing
+to install. It takes a test sound, an audio file or a live input, plays each loop to its own output of the audio
+card, records to WAV, and has sliders for the strengths behind **cross**. **copy settings** turns everything you
+dialled in into text. After changing `source/Engine.h` or `apps/dld/recursive.h`, run `prototype/build.sh` and reload.
+
 ## Build it yourself
 
 Needs Xcode and CMake (`brew install cmake`). JUCE 9.0.7 is downloaded on the first build.

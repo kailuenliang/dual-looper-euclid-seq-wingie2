@@ -54,6 +54,16 @@ struct SideSettings {
   int overtone = 0;          // 0 = open, 1..12
   int glide = 1;             // 2 s, 20 s, 60 s
 };
+// How strong each kind of cross modulation is.  The plugin uses these numbers as they are; the browser
+// prototype (prototype/) has sliders for them.
+struct Tune {
+  float push = 0.92f;        // level: how far a swell pushes the others down, 0..1
+  float drift = 7.f;         // pitch, slow: semitones
+  float fm = 2.f;            // pitch, fast: FM depth
+  float bend = 0.08f;        // time: share of the delay time
+  float feed = 0.6f;         // feed: level
+  float tire = 6.f;          // seconds until a loop that stays loud loosens its grip
+};
 struct Settings {
   float mix = 0.5f, gain = 0.6f, feed = 0.82f;   // the three faders, 0..1
   bool mono = true;
@@ -62,6 +72,7 @@ struct Settings {
   float cross = 0.f, character = 0.3f;
   Matrix matrix{};
   int outputs = STEREO_MIX;
+  Tune tune;
   SideSettings side[kMaxLoops];
 };
 
@@ -252,7 +263,7 @@ class Engine {
     if (set.cross <= 0.f && crossS_ < 1e-4f) crossS_ = 0.f;
     for (int s = 0; s < loops; s++) {
       const float e = loop_[s].env();
-      fat_[s] += (e - fat_[s]) * (dt / 6.f);            // a loop that stays loud tires out: its grip loosens in ~6 s
+      fat_[s] += (e - fat_[s]) * (dt / set.tune.tire);  // a loop that stays loud tires out
       avg_[s] += (e - avg_[s]) * (dt / 2.5f);
       const float p = e - 0.8f * fat_[s];
       push_[s] = p > 0.f ? p / (e + 0.05f) : 0.f;       // 0..1, strongest while swelling
@@ -284,14 +295,14 @@ class Engine {
           default: break;
         }
         if (link != OFF) {
-          gain *= 1.f - 0.92f * x * level * push_[f];
-          semis += 7.f * x * pitch * swell_[f];
-          time += 0.08f * x * bend * swell_[f];
+          gain *= 1.f - set.tune.push * x * level * push_[f];
+          semis += set.tune.drift * x * pitch * swell_[f];
+          time += set.tune.bend * x * bend * swell_[f];
         }
         const float k = 0.05f;                          // connections fade in and out, no clicks
         g.tone[f] += (x * tone * there_[f] - g.tone[f]) * k;
-        g.fm[f] += (2.f * x * fm - g.fm[f]) * k;
-        g.feed[f] += (0.6f * x * feed - g.feed[f]) * k;
+        g.fm[f] += (set.tune.fm * x * fm - g.fm[f]) * k;
+        g.feed[f] += (set.tune.feed * x * feed - g.feed[f]) * k;
       }
       g.gainT = gain < 0.05f ? 0.05f : gain;
       g.pitch += (w2::clampf(semis, -12.f, 12.f) - g.pitch) * (dt / 0.15f);
