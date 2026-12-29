@@ -18,7 +18,7 @@ struct Style : juce::LookAndFeel_V4 {
   juce::Rectangle<int> getTooltipBounds(const juce::String &, juce::Point<int>, juce::Rectangle<int>) override;
 
   static const juce::Colour ink, paper, ochre, red, green, grey;
-  static juce::Colour side(int s) { return s ? green : red; }
+  static juce::Colour side(int s);
 
  private:
   juce::Typeface::Ptr title_, text_, bold_;
@@ -65,9 +65,40 @@ class Disc : public juce::Component, public juce::SettableTooltipClient {
   Disc(Processor &, Style &, int side);
   void step();
   void paint(juce::Graphics &) override;
+  void mouseDown(const juce::MouseEvent &) override { if (picked) picked(); }
+  std::function<void()> picked;
+  bool chosen = false;                   // its controls are the ones below
  private:
   Processor &p_; Style &style_; int side_;
   float light_ = 0.f, flash_ = 0.f; int retunes_ = 0, awake_ = 600, note_ = -1;
+};
+
+// Who modulates whom.  Rows send, columns receive.  Pick a kind below, then paint cells with it.
+class MatrixView : public juce::Component, public juce::TooltipClient {
+ public:
+  MatrixView(Processor &, Style &);
+  void step();
+  void paint(juce::Graphics &) override;
+  void mouseDown(const juce::MouseEvent &) override;
+  void mouseDrag(const juce::MouseEvent &) override;
+  void mouseUp(const juce::MouseEvent &) override;
+  juce::String getTooltip() override;
+  int brush = rfp::AUTO;
+ private:
+  juce::Rectangle<float> cell(int from, int to) const;
+  bool at(juce::Point<float>, int &from, int &to) const;
+  void put(int from, int to);
+  Processor &p_; Style &style_;
+  rfp::Matrix shown_{}; int loops_ = 0, painting_ = -1;
+};
+
+// Cross and Character.
+class Knob : public juce::Slider {
+ public:
+  Knob(Style &);
+  void paint(juce::Graphics &) override;
+ private:
+  Style &style_;
 };
 
 struct Side {
@@ -84,19 +115,24 @@ struct Side {
 
 class Panel : public juce::Component {
  public:
-  static constexpr int W = 1040, H = 676;
+  static constexpr int W = 1040, H = 748;
   Panel(Processor &, Style &);
   void paint(juce::Graphics &) override;
   void resized() override;
   void step();
  private:
-  static int left(int s) { return s ? 600 : 40; }
-  juce::Rectangle<int> readout(int s) const { return {s ? 600 : 346, 276, 94, 122}; }
+  static int left(int s) { return (s & 1) ? 600 : 40; }
+  void showPair(int pair);
   Processor &p_; Style &style_;
   juce::OwnedArray<Side> sides_;
   juce::Slider mix_, gain_, feed_, bpm_;
   juce::AudioProcessorValueTreeState::SliderAttachment mixA_, gainA_, feedA_, bpmA_;
-  Cells mono_, sync_, midi_;
+  Cells mono_, sync_, midi_, loops_, outputs_, patch_;
+  Knob cross_, character_;
+  juce::AudioProcessorValueTreeState::SliderAttachment crossA_, characterA_;
+  MatrixView matrix_;
+  juce::OwnedArray<juce::TextButton> brushes_;
+  int count_ = 0, pair_ = -1;
 };
 
 class Editor : public juce::AudioProcessorEditor, private juce::Timer {

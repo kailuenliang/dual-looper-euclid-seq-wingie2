@@ -6,7 +6,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-project(RecursiveFeedback VERSION 1.0.0 LANGUAGES C CXX)
+project(RecursiveFeedback VERSION 2.0.0 LANGUAGES C CXX)
 if(APPLE)
   enable_language(OBJC OBJCXX)
 endif()
@@ -61,6 +61,6 @@ juce_add_console_app(plugin_test)
 set_target_properties(plugin_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
 target_sources(plugin_test PRIVATE tests/plugin_test.cpp source/Processor.cpp source/Editor.cpp)
 target_compile_definitions(plugin_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
-  JucePlugin_Name="Recursive Feedback" JucePlugin_VersionString="1.0.0")
+  JucePlugin_Name="Recursive Feedback" JucePlugin_VersionString="2.0.0")
 target_link_libraries(plugin_test PRIVATE RecursiveFeedbackFonts juce::juce_audio_utils
   juce::juce_recommended_config_flags)

@@ -133,6 +133,16 @@ static const float kFilterMax = 8800.f;        // FILTER: highest band-pass cent
 static const float kFilterK = 1.f / 8.f;     // FILTER: 1/Q, Q = 8 (resonant, it sings)
 static const float kDrift = 0.f;             // slow carrier drift in semitones (0 = off: Kai heard it as a constant wobble)      // sample and hold: up to an octave up or down (free pitch)
 
+// What other loops do to this one (the plugin's cross modulation).  The Wingie2 doesn't use it:
+// step(in) compiles without any of it.
+struct Cross {
+  float tone = 0.f, blend = 0.f;   // another loop's sound instead of the sine carrier, and how much
+  float pitch = 1.f;               // multiplies the carrier's frequency
+  float gain = 1.f;                // multiplies the VCA
+  float time = 1.f;                // multiplies the delay time
+  float feed = 0.f;                // sound added to what goes into the delay
+};
+
 class Loop {
  public:
   Delay16 dl;
@@ -210,12 +220,16 @@ class Loop {
     pubPos.set(w2::clampf((float)(dl.w % (uint32_t)(dCur_ > 1 ? dCur_ : 1)) / (dCur_ > 1 ? dCur_ : 1), 0, 1));
   }
   // One loop sample.  `in` = what comes in (input or held loop, already scaled by the feed fader).
-  inline float step(float in) {
+  inline float step(float in) { return run<false>(in, Cross()); }
+  inline float step(float in, const Cross &x) { return run<true>(in, x); }
+  template <bool X> inline float run(float in, const Cross &x) {
     if (dCur_ <= 0.f) dCur_ = delay;
     dCur_ += (delay - dCur_) * 0.0005f;             // time changes glide like tape
-    float d = dl.read(dCur_);
-    ph_ += inc_; if (ph_ >= 1.f) ph_ -= 1.f;
-    float r = d * (1.f - ringS_ + ringS_ * sine_->at(ph_));   // ring mod (AC-MUP), blended with the plain echo
+    float d = dl.read(X ? w2::clampf(dCur_ * x.time, 32.f, (float)dl.cap - 4.f) : dCur_);
+    ph_ += X ? w2::clampf(inc_ * x.pitch, 0.f, 0.95f) : inc_; if (ph_ >= 1.f) ph_ -= 1.f;
+    float sn = sine_->at(ph_);
+    if (X) sn += (x.tone - sn) * x.blend;
+    float r = d * (1.f - ringS_ + ringS_ * sn);   // ring mod (AC-MUP), blended with the plain echo
     float a = r + noise_.bipolar() * 3e-4f;         // reverb seeds the loop with tiny grains of noise
     const float g = 0.3f + 0.4f * revS_;            // more reverb = longer smear too
     for (int k = 0; k < 4; k++) a = ap_[k].process(a, g);
@@ -229,7 +243,7 @@ class Loop {
     float gt = stopped ? 0.f : gain;
     gS_ += (gt - gS_) * 0.002f;
     comp_ = 1.f / (1.f + compK_ * env_);            // inverted follower drives the VCA
-    out_ = w2::softClip(v * gS_ * comp_);           // VCA (V-AMM) with soft saturation
+    out_ = w2::softClip(X ? v * gS_ * comp_ * x.gain : v * gS_ * comp_);           // VCA (V-AMM) with soft saturation
     float e = w2::absf(out_);                       // envelope follower (AMD): fast rise, slow fall
     env_ += (e - env_) * (e > env_ ? 0.045f : 0.0003f);
     // comparator (DCT) + sample and hold (T-SAH): a new carrier pitch when the loop swells
@@ -238,14 +252,15 @@ class Loop {
     if (!armed_ && env_ < slow_ * kSwellOff) armed_ = true;
     if (armed_ && env_ > slow_ * kSwellOn + kFloor && since_ > (int)(0.1f * kRate)) { armed_ = false; since_ = 0; retune(); }
     // back into the delay: plus the input, DC blocked and darkened like a BBD or tape
-    float x = out_ + (stopped ? 0.f : in);
-    float y = x - hpX_ + 0.995f * hpY_; hpX_ = x; hpY_ = y;
+    float w = out_ + (stopped ? 0.f : (X ? in + x.feed : in));
+    float y = w - hpX_ + 0.995f * hpY_; hpX_ = w; hpY_ = y;
     lp_ += (y - lp_) * 0.82f;
     dl.write(lp_);
     gate_ += ((stopped ? 0.f : 1.f) - gate_) * 0.002f;
     return out_ * gate_ * 2.f;                  // make-up gain for the monitor output
   }
   float env() const { return env_; }
+  float out() const { return out_; }           // the VCA output, before the make-up gain
 
  private:
   const Sine *sine_ = nullptr;

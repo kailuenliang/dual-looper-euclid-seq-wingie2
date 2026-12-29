@@ -2,12 +2,15 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Engine.h"
 
-// Parameter names.  Per-side ones get "L" or "R" in front.
+// Parameter names.  Per-loop ones start with the loop: L, R (loops 1 and 2, as in version 1), then 3 .. 8.
 namespace id {
 static const juce::String mix = "mix", gain = "gain", feed = "feed", mono = "mono", sync = "sync", bpm = "bpm", midi = "midi",
                           on = "on", input = "input", note = "note", octave = "octave", delay = "delay", ring = "ring",
-                          reverb = "reverb", comp = "comp", overtone = "overtone", glide = "glide", retune = "retune", clear = "clear";
-inline juce::String of(int side, const juce::String &name) { return (side ? "R" : "L") + name; }
+                          reverb = "reverb", comp = "comp", overtone = "overtone", glide = "glide", retune = "retune", clear = "clear",
+                          loops = "loops", cross = "cross", character = "character", patch = "patch", outputs = "outputs";
+inline juce::String of(int loop, const juce::String &name) { return juce::String::charToString((juce::juce_wchar)"LR345678"[loop]) + name; }
+inline int loopOf(const juce::String &pid) { return juce::jmax(0, juce::String("LR345678").indexOfChar(pid[0])); }
+inline juce::String link(int from, int to) { return "link" + juce::String(from + 1) + juce::String(to + 1); }
 }
 
 class Processor : public juce::AudioProcessor, private juce::AudioProcessorValueTreeState::Listener {
@@ -41,23 +44,29 @@ class Processor : public juce::AudioProcessor, private juce::AudioProcessorValue
   int shownNote(int s) const { const int m = midiPitch_[s].load(); return m >= 0 ? m % 12 : (int)raw_[s].note->load(); }
   int shownOctave(int s) const { const int m = midiPitch_[s].load(); return m >= 0 ? m / 12 - 1 : (int)raw_[s].octave->load() - 1; }
   void forgetMidi(int s) { midiPitch_[s] = -1; }
+  int loops() const { return (int)loops_->load() + 2; }
+  rfp::Matrix matrix() const;            // the connections in use now, whatever the patch
 
   juce::AudioProcessorValueTreeState params;
   const rfp::Meters &meters(int s) const { return engine_.meters[s]; }
   std::atomic<float> bpmNow{150.f};
   std::atomic<bool> synced{false};
+  std::atomic<int> extraOutputs{0};      // how many of outputs 2 .. 8 the host has switched on
   int editorWidth = 0;
 
  private:
+  static BusesProperties buses();
   static juce::AudioProcessorValueTreeState::ParameterLayout layout();
   void parameterChanged(const juce::String &, float) override;
   void readSettings();
   void midiNote(int channel, int note);
 
-  struct Raw { std::atomic<float> *on, *input, *note, *octave, *delay, *ring, *reverb, *comp, *overtone, *glide; } raw_[2];
-  std::atomic<float> *mix_, *gain_, *feed_, *mono_, *sync_, *bpm_, *midi_;
-  std::atomic<int> retunes_[2]{}, clears_[2]{}, midiPitch_[2];
-  int retunesSeen_[2]{}, clearsSeen_[2]{};
+  struct Raw { std::atomic<float> *on, *input, *note, *octave, *delay, *ring, *reverb, *comp, *overtone, *glide; } raw_[rfp::kMaxLoops];
+  std::atomic<float> *mix_, *gain_, *feed_, *mono_, *sync_, *bpm_, *midi_, *loops_, *cross_, *character_, *patch_, *outputs_, *links_[rfp::kMaxLoops][rfp::kMaxLoops];
+  std::atomic<int> retunes_[rfp::kMaxLoops]{}, clears_[rfp::kMaxLoops]{}, midiPitch_[rfp::kMaxLoops];
+  int retunesSeen_[rfp::kMaxLoops]{}, clearsSeen_[rfp::kMaxLoops]{};
+  void run(juce::AudioBuffer<float> &, int from, int to);
+  juce::AudioBuffer<float> direct_;      // the loops by themselves, before they go to the outputs
   rfp::Engine engine_;
   juce::AudioBuffer<float> bypass_;
   int bypassAt_ = 0;

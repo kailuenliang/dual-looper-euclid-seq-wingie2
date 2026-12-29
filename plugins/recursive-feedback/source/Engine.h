@@ -1,8 +1,9 @@
 // The Wingie2's Recursive Feedback mode as a plugin engine (no JUCE in here, so it can be tested alone).
 //
 // The loop itself is apps/dld/recursive.h, the very file the Wingie2 firmware is built from.  What this
-// adds is what dld.h does around it on the device (input feed, mono, close input, dry / wet mix) and a
-// sample-rate converter, because the loop only runs at 44.1 / 22.05 kHz.
+// adds is what dld.h does around it on the device (input feed, mono, close input, dry / wet mix), a
+// sample-rate converter, because the loop only runs at 44.1 / 22.05 kHz, and up to eight loops that
+// can modulate each other.  With two loops and Cross at zero it is exactly the Wingie2.
 #pragma once
 #include <array>
 #include <atomic>
@@ -14,6 +15,33 @@
 #include "Resampler.h"
 
 namespace rfp {
+
+static constexpr int kMaxLoops = 8;
+
+// How one loop acts on another.
+enum Link : uint8_t {
+  OFF = 0,
+  AUTO,     // follows Character: level and pitch drift when slow, FM and tone when fast
+  TONE,     // the source's sound replaces the sine in the ring modulator
+  PITCH,    // the source moves the carrier: slow drift .. FM (Character)
+  LEVEL,    // the source's swell pushes this loop down, then lets go
+  TIME,     // the source bends the delay time, like tape
+  FEED,     // the source's sound goes into the delay
+  LINKS
+};
+enum Outputs { STEREO_MIX = 0, IN_PAIRS, SEPARATE };   // what the main output carries: all loops, loops 1 + 2, loop 1
+enum Patch { RING = 0, PAIRS, ALL, OWN, PATCHES };
+using Matrix = std::array<std::array<uint8_t, kMaxLoops>, kMaxLoops>;   // [from][to]
+
+inline void fillPatch(Matrix &m, int patch, int loops) {
+  if (patch == OWN) return;
+  for (int a = 0; a < kMaxLoops; a++) for (int b = 0; b < kMaxLoops; b++) {
+    bool on = a != b && a < loops && b < loops;
+    if (patch == RING) on = on && b == (a + 1) % loops;
+    if (patch == PAIRS) on = on && (a ^ 1) == b;
+    m[(size_t)a][(size_t)b] = on ? AUTO : OFF;
+  }
+}
 
 struct SideSettings {
   bool on = true;            // PLAY
@@ -30,7 +58,11 @@ struct Settings {
   float mix = 0.5f, gain = 0.6f, feed = 0.82f;   // the three faders, 0..1
   bool mono = true;
   float bpm = 150.f;
-  SideSettings side[2];
+  int loops = 2;
+  float cross = 0.f, character = 0.3f;
+  Matrix matrix{};
+  int outputs = STEREO_MIX;
+  SideSettings side[kMaxLoops];
 };
 
 // What the screen draws: every ring is one pass through the delay, the angle is the time inside it.
@@ -49,12 +81,14 @@ struct Meters {
 
 class Engine {
  public:
+  static constexpr int kMaxOuts = 2 + kMaxLoops;
   static constexpr int kCore = w2::kSampleRate, kBlock = w2::kBlock;
   static constexpr int kChunks = rf::Delay16::kMax;                       // 11.9 s a side (the Wingie2 has ~1.5 s)
 
-  Engine() : mem_((size_t)(2 * kChunks * w2::kChunkBytes / 2), (int16_t)0) {
-    static const int apLen[2][4] = {{113, 167, 241, 359}, {127, 179, 263, 331}};   // as in dld.h
-    for (int s = 0; s < 2; s++) {
+  Engine() : mem_((size_t)(kMaxLoops * kChunks * w2::kChunkBytes / 2), (int16_t)0) {
+    static const int apLen[kMaxLoops][4] = {{113, 167, 241, 359}, {127, 179, 263, 331},   // these two as in dld.h
+      {109, 173, 251, 347}, {131, 181, 239, 373}, {103, 163, 257, 367}, {137, 191, 229, 337}, {107, 199, 269, 353}, {139, 157, 233, 379}};
+    for (int s = 0; s < kMaxLoops; s++) {
       uint8_t *c[kChunks];
       for (int i = 0; i < kChunks; i++) c[i] = (uint8_t *)mem_.data() + (size_t)(s * kChunks + i) * w2::kChunkBytes;
       loop_[s].setup(&sine_, apMem_[s], apLen[s], 0x1234567u + 7919u * (uint32_t)s);
@@ -65,28 +99,30 @@ class Engine {
   }
 
   // Changing the sample rate keeps whatever is going round in the loops.
-  void prepare(int hostRate) {
-    rate_ = hostRate;
+  // direct: also give every loop by itself, after the two main outputs.
+  void prepare(int hostRate, bool direct = false) {
+    rate_ = hostRate; outs_ = direct ? kMaxOuts : 2;
     fill_ = 0;
     for (auto &b : in_) b.fill(0.f);
     for (auto &b : out_) b.fill(0.f);
     if (rate_ == kCore) { latency_ = kBlock; return; }
     down_.prepare(rate_, kCore, 2);
-    up_.prepare(kCore, rate_, 2);
+    up_.prepare(kCore, rate_, outs_);
     // enough delay that an output sample is always ready: both filters plus one core block
     latency_ = (int)std::ceil((double)(up_.halfLength() + 1 + kBlock) * rate_ / kCore) + down_.halfLength() + 2;
     fifoSize_ = 1; while (fifoSize_ < latency_ * 2 + 1024) fifoSize_ <<= 1;
-    fifo_.assign((size_t)(2 * fifoSize_), 0.f);
+    fifo_.assign((size_t)(outs_ * fifoSize_), 0.f);
     head_ = (uint32_t)latency_; tail_ = 0;
   }
   int latency() const { return latency_; }
 
-  // Real-time safe.  out may be the same memory as in.
-  void process(const float *inL, const float *inR, float *outL, float *outR, int n) {
+  // Real-time safe.  out[0], out[1] = main output, out[2] .. out[9] = loops 1 to 8 (if prepare() was told so).
+  // The outputs may be the same memory as the inputs.
+  void process(const float *inL, const float *inR, float *const *out, int n) {
     if (rate_ == kCore) {
       for (int i = 0; i < n; i++) {
         const float x[2] = {clean(inL[i]), clean(inR[i])};
-        outL[i] = out_[0][(size_t)fill_]; outR[i] = out_[1][(size_t)fill_];
+        for (int c = 0; c < outs_; c++) out[c][i] = out_[(size_t)c][(size_t)fill_];
         feedCore(x);
       }
       return;
@@ -96,19 +132,22 @@ class Engine {
       down_.push(x);
       while (down_.pull(y)) if (feedCore(y)) {
         for (int k = 0; k < kBlock; k++) {
-          const float c[2] = {out_[0][(size_t)k], out_[1][(size_t)k]};
+          float c[kMaxOuts], h[kMaxOuts];
+          for (int o = 0; o < outs_; o++) c[o] = out_[(size_t)o][(size_t)k];
           up_.push(c);
-          float h[2];
           while (up_.pull(h)) {
-            const uint32_t w = head_++ & (uint32_t)(fifoSize_ - 1);
-            fifo_[2 * w] = h[0]; fifo_[2 * w + 1] = h[1];
+            const int w = (int)(head_++ & (uint32_t)(fifoSize_ - 1));
+            for (int o = 0; o < outs_; o++) fifo_[(size_t)(outs_ * w + o)] = h[o];
           }
         }
       }
-      if (head_ == tail_) { underruns_++; outL[i] = outR[i] = 0.f; continue; }   // never happens, see tests
-      const uint32_t r = tail_++ & (uint32_t)(fifoSize_ - 1);
-      outL[i] = fifo_[2 * r]; outR[i] = fifo_[2 * r + 1];
+      if (head_ == tail_) { underruns_++; for (int o = 0; o < outs_; o++) out[o][i] = 0.f; continue; }   // never happens, see tests
+      const int r = (int)(tail_++ & (uint32_t)(fifoSize_ - 1));
+      for (int o = 0; o < outs_; o++) out[o][i] = fifo_[(size_t)(outs_ * r + o)];
     }
+  }
+  void process(const float *inL, const float *inR, float *outL, float *outR, int n) {
+    float *o[2] = {outL, outR}; process(inL, inR, o, n);
   }
 
   void clear(int side) { loop_[side].clear(); }
@@ -116,58 +155,176 @@ class Engine {
   int underruns() const { return underruns_; }
 
   Settings set;             // written by the audio thread before process()
-  Meters meters[2];         // read by the screen
+  Meters meters[kMaxLoops]; // read by the screen
 
   // One 64-sample block at 44.1 kHz, the same steps as DualLoopingDelay::processRf on the device.
   void tick(const float *inL, const float *inR, float *outL, float *outR) {
+    float *o[2] = {outL, outR}; tick(inL, inR, o, 2);
+  }
+  void tick(const float *inL, const float *inR, float *const *out, int outs) {
     const float mixT = set.mix, feed = set.feed * set.feed * 1.5f, gain = set.gain * rf::kMaxGain;
     const float grid = 60000.f / set.bpm * 0.001f * rf::kRate / 8.f;     // 1/8 beat in loop samples
-    for (int s = 0; s < 2; s++) {
+    const int loops = set.loops < 2 ? 2 : set.loops > kMaxLoops ? kMaxLoops : set.loops;
+    for (int s = 0; s < kMaxLoops; s++) {
+      if (s < loops) { if (!tail_n_[s]) { loop_[s].clear(); fat_[s] = avg_[s] = 0.f; } tail_n_[s] = kTail; }   // a loop that joins starts empty
+      else if (tail_n_[s] > 0) tail_n_[s]--;                                                                    // one that leaves fades out
+      if (!tail_n_[s]) { if (s < shown_) publish(s, 0.f); continue; }
       rf::Loop &L = loop_[s];
       const SideSettings &v = set.side[s];
       const float want = (float)v.delaySteps * grid, most = (float)L.dl.cap - 64.f;
       L.gain = gain;
       L.delay = want < most ? want : most;
       L.semis = (float)v.note + 12.f * (float)v.octave;
-      L.stopped = !v.on;
+      L.stopped = !v.on || s >= loops;
       L.ring = v.ring; L.reverb = v.reverb; L.compStep = v.comp;
       L.filterHarm = v.overtone; L.glideStep = v.glide;
       L.block(kBlock / 2);
       meters[s].clamped = want > most;
       meters[s].delaySeconds = L.delay / rf::kRate;
     }
-    float peak[2] = {0.f, 0.f};
+    int live = 0; for (int s = 0; s < kMaxLoops; s++) if (tail_n_[s]) live = s + 1;
+    shown_ = live;
+    placeLoops(loops);
+    const bool cross = steer(loops);
+
+    float peak[kMaxLoops] = {};
     for (int i = 0; i + 1 < kBlock; i += 2) {
       mixS_ += (mixT - mixS_) * 0.004f;
       const float dry = w2::clampf(2.f * (1.f - mixS_), 0, 1), wet = w2::clampf(2.f * mixS_, 0, 1);
-      float o[2][2];
-      for (int s = 0; s < 2; s++) {
-        const float *in = s ? inR : inL;
-        const float d0 = in[i], d1 = in[i + 1];
-        float a = d0, b = d1;
-        if (set.mono) { a = 0.5f * (inL[i] + inR[i]); b = 0.5f * (inL[i + 1] + inR[i + 1]); }
-        const float x = 0.5f * (a + b);
-        gate_[s] += ((set.side[s].inputOpen ? 1.f : 0.f) - gate_[s]) * 0.004f;
-        const float y = loop_[s].step(x * feed * gate_[s]);
-        const float y0 = 0.5f * (prev_[s] + y); prev_[s] = y;
-        o[s][0] = w2::softClip(a * dry + y0 * wet);
-        o[s][1] = w2::softClip(b * dry + y * wet);
-        const float m = std::fabs(y); if (m > peak[s]) peak[s] = m;
+      float heard[kMaxLoops];                                  // every loop hears the others as they were one sample ago
+      if (cross) for (int s = 0; s < live; s++) heard[s] = loop_[s].out();
+      float mix[2][2] = {{0.f, 0.f}, {0.f, 0.f}}, in[2][2];
+      for (int c = 0; c < 2; c++) for (int k = 0; k < 2; k++) {
+        in[c][k] = (c ? inR : inL)[i + k];
+        if (set.mono) in[c][k] = 0.5f * (inL[i + k] + inR[i + k]);
       }
-      outL[i] = o[0][0]; outL[i + 1] = o[0][1];
-      outR[i] = o[1][0]; outR[i + 1] = o[1][1];
+      for (int s = 0; s < live; s++) {
+        if (!tail_n_[s]) continue;
+        const float *a = in[s & 1];
+        const float x = 0.5f * (a[0] + a[1]);
+        gate_[s] += ((set.side[s].inputOpen ? 1.f : 0.f) - gate_[s]) * 0.004f;
+        const float fed = x * feed * gate_[s];
+        const float y = cross ? loop_[s].step(fed, listen(s, heard)) : loop_[s].step(fed);
+        const float y0 = 0.5f * (prev_[s] + y); prev_[s] = y;
+        const float m = std::fabs(y); if (m > peak[s]) peak[s] = m;
+        for (int c = 0; c < 2; c++) {
+          panS_[s][c] += (pan_[s][c] - panS_[s][c]) * 0.002f;
+          mix[c][0] += y0 * panS_[s][c]; mix[c][1] += y * panS_[s][c];
+        }
+        if (s + 2 < outs) {                                    // this loop by itself
+          out[s + 2][i] = w2::softClip(a[0] * dry + y0 * wet);
+          out[s + 2][i + 1] = w2::softClip(a[1] * dry + y * wet);
+        }
+      }
+      const int right = set.outputs == SEPARATE ? 0 : 1;
+      const float d[2][2] = {{in[0][0], in[0][1]}, {in[right][0], in[right][1]}};
+      for (int c = 0; c < 2; c++) for (int k = 0; k < 2; k++) out[c][i + k] = w2::softClip(d[c][k] * dry + mix[c][k] * wet);
     }
-    for (int s = 0; s < 2; s++) publish(s, peak[s]);
+    for (int s = 0; s + 2 < outs; s++) if (s >= live || !tail_n_[s]) for (int i = 0; i < kBlock; i++) out[s + 2][i] = 0.f;
+    for (int s = 0; s < live; s++) publish(s, peak[s]);
   }
 
  private:
   // A NaN or infinity from another plugin would otherwise go round the loop for ever.
+  // Where each loop sits in the main stereo output: spread from left to right in order, so what
+  // travels round the ring crosses the room.  Two loops = hard left and right, as on the Wingie2.
+  void placeLoops(int loops) {
+    const float level = std::sqrt(2.f / (float)loops);
+    for (int s = 0; s < kMaxLoops; s++) {
+      float l, r;
+      if (set.outputs == SEPARATE) l = r = s == 0 ? 1.f : 0.f;
+      else if (set.outputs == IN_PAIRS || loops == 2) { l = s == 0 ? 1.f : 0.f; r = s == 1 ? 1.f : 0.f; }
+      else if (s >= loops) { l = pan_[s][0]; r = pan_[s][1]; }
+      else {
+        const float a = (float)s / (float)(loops - 1) * 1.57079633f;
+        l = level * std::cos(a); r = level * std::sin(a);
+      }
+      pan_[s][0] = l; pan_[s][1] = r;
+      if (!placed_) { panS_[s][0] = l; panS_[s][1] = r; }
+    }
+    placed_ = true;
+  }
+
+  // Once per block: turn every loop's level into slow control signals and add up what each one receives.
+  bool steer(int loops) {
+    const float dt = (float)(kBlock / 2) / rf::kRate;
+    crossS_ += (set.cross - crossS_) * 0.05f;
+    if (set.cross <= 0.f && crossS_ < 1e-4f) crossS_ = 0.f;
+    for (int s = 0; s < loops; s++) {
+      const float e = loop_[s].env();
+      fat_[s] += (e - fat_[s]) * (dt / 6.f);            // a loop that stays loud tires out: its grip loosens in ~6 s
+      avg_[s] += (e - avg_[s]) * (dt / 2.5f);
+      const float p = e - 0.8f * fat_[s];
+      push_[s] = p > 0.f ? p / (e + 0.05f) : 0.f;       // 0..1, strongest while swelling
+      swell_[s] = w2::clampf((e - avg_[s]) / (avg_[s] + 0.03f), -1.f, 1.f);
+      norm_[s] = 1.f / (e + 0.1f);
+      there_[s] = w2::clampf(e / 0.03f, 0.f, 1.f);
+    }
+    if (crossS_ == 0.f) { for (auto &g : gains_) g = Gains(); return false; }
+    const float c = w2::clampf(set.character, 0.f, 1.f);
+    for (int d = 0; d < kMaxLoops; d++) {
+      Gains &g = gains_[d];
+      float gain = 1.f, semis = 0.f, time = 0.f;
+      int into = 0;                                     // many sources share, so all-to-all doesn't smother
+      for (int f = 0; f < loops; f++) into += d < loops && f != d && set.matrix[(size_t)f][(size_t)d] != OFF;
+      const float x = crossS_ / std::sqrt((float)(into ? into : 1));
+      for (int f = 0; f < kMaxLoops; f++) {
+        float tone = 0.f, fm = 0.f, feed = 0.f, level = 0.f, pitch = 0.f, bend = 0.f;
+        const int link = f == d || f >= loops || d >= loops ? (int)OFF : (int)set.matrix[(size_t)f][(size_t)d];
+        switch (link) {
+          case AUTO:
+            level = w2::clampf(1.2f - 1.6f * c, 0.f, 1.f); pitch = 1.f - c;
+            fm = w2::clampf(2.f * c - 0.5f, 0.f, 1.f) * (1.f - 0.5f * c); tone = w2::clampf(1.7f * c - 0.7f, 0.f, 1.f);
+            break;
+          case TONE: tone = 1.f; break;
+          case PITCH: pitch = 1.f - c; fm = c; break;
+          case LEVEL: level = 1.f; break;
+          case TIME: bend = 1.f; break;
+          case FEED: feed = 1.f; break;
+          default: break;
+        }
+        if (link != OFF) {
+          gain *= 1.f - 0.92f * x * level * push_[f];
+          semis += 7.f * x * pitch * swell_[f];
+          time += 0.08f * x * bend * swell_[f];
+        }
+        const float k = 0.05f;                          // connections fade in and out, no clicks
+        g.tone[f] += (x * tone * there_[f] - g.tone[f]) * k;
+        g.fm[f] += (2.f * x * fm - g.fm[f]) * k;
+        g.feed[f] += (0.6f * x * feed - g.feed[f]) * k;
+      }
+      g.gainT = gain < 0.05f ? 0.05f : gain;
+      g.pitch += (w2::clampf(semis, -12.f, 12.f) - g.pitch) * (dt / 0.15f);
+      g.time += (w2::clampf(time, -0.2f, 0.2f) - g.time) * (dt / 0.4f);
+      g.ratio = rf::pow2f(g.pitch / 12.f);
+    }
+    return true;
+  }
+  // Once per loop sample: what loop d receives from the others.
+  rf::Cross listen(int d, const float *heard) {
+    Gains &g = gains_[d];
+    float tone = 0.f, blend = 0.f, fm = 0.f, feed = 0.f;
+    for (int f = 0; f < kMaxLoops; f++) {
+      if (f >= shown_ || (g.tone[f] < 1e-5f && g.fm[f] < 1e-5f && g.feed[f] < 1e-5f)) continue;
+      const float v = w2::clampf(heard[f] * norm_[f], -1.5f, 1.5f);
+      tone += g.tone[f] * v; blend += g.tone[f]; fm += g.fm[f] * v; feed += g.feed[f] * heard[f];
+    }
+    g.gain += (g.gainT - g.gain) * 0.0009f;             // ~50 ms
+    rf::Cross c;
+    c.tone = blend > 1e-6f ? w2::clampf(tone / blend, -1.f, 1.f) : 0.f;
+    c.blend = blend > 1.f ? 1.f : blend;
+    c.pitch = g.ratio * w2::clampf(1.f + fm, 0.f, 4.f);
+    c.gain = g.gain; c.time = 1.f + g.time; c.feed = feed;
+    return c;
+  }
+
   static float clean(float x) { return std::isfinite(x) ? w2::clampf(x, -8.f, 8.f) : 0.f; }
   bool feedCore(const float *x) {
     in_[0][(size_t)fill_] = x[0]; in_[1][(size_t)fill_] = x[1];
     if (++fill_ < kBlock) return false;
     fill_ = 0;
-    tick(in_[0].data(), in_[1].data(), out_[0].data(), out_[1].data());
+    float *o[kMaxOuts]; for (int c = 0; c < kMaxOuts; c++) o[c] = out_[(size_t)c].data();
+    tick(in_[0].data(), in_[1].data(), o, outs_);
     return true;
   }
   void publish(int s, float peak) {
@@ -195,11 +352,19 @@ class Engine {
 
   std::vector<int16_t> mem_;
   rf::Sine sine_;
-  float apMem_[2][900];
-  rf::Loop loop_[2];
-  float mixS_ = 0.5f, gate_[2] = {1.f, 1.f}, prev_[2] = {0.f, 0.f};
+  float apMem_[kMaxLoops][1000];
+  rf::Loop loop_[kMaxLoops];
+  float mixS_ = 0.5f, gate_[kMaxLoops] = {1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f}, prev_[kMaxLoops] = {};
+  static constexpr int kTail = (int)(0.4f * kCore / kBlock);   // blocks a leaving loop keeps running
+  int tail_n_[kMaxLoops] = {kTail, kTail}, shown_ = 2, outs_ = 2;
+  // cross modulation
+  struct Gains { float tone[kMaxLoops] = {}, fm[kMaxLoops] = {}, feed[kMaxLoops] = {}, gain = 1.f, gainT = 1.f, pitch = 0.f, ratio = 1.f, time = 0.f; };
+  Gains gains_[kMaxLoops];
+  float crossS_ = 0.f, fat_[kMaxLoops] = {}, avg_[kMaxLoops] = {}, push_[kMaxLoops] = {}, swell_[kMaxLoops] = {}, norm_[kMaxLoops] = {}, there_[kMaxLoops] = {};
+  float pan_[kMaxLoops][2] = {}, panS_[kMaxLoops][2] = {}; bool placed_ = false;
   int rate_ = kCore, latency_ = kBlock, fill_ = 0, underruns_ = 0;
-  std::array<std::array<float, kBlock>, 2> in_{}, out_{};
+  std::array<std::array<float, kBlock>, 2> in_{};
+  std::array<std::array<float, kBlock>, kMaxOuts> out_{};
   Resampler down_, up_;
   std::vector<float> fifo_;
   int fifoSize_ = 1; uint32_t head_ = 0, tail_ = 0;

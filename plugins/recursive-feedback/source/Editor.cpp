@@ -6,6 +6,11 @@ using namespace juce;
 const Colour Style::ink{0xff191a1c}, Style::paper{0xfff3f2ee}, Style::ochre{0xff9c6a12}, Style::red{0xffc4242b},
     Style::green{0xff0b6e4f}, Style::grey{0xff55585d};
 
+Colour Style::side(int s) {
+  static const Colour c[] = {red, green, Colour(0xff1f4f93), Colour(0xffd2601a), Colour(0xff6b3c86), Colour(0xff0f7f92), Colour(0xffb23a6d), Colour(0xff5d5a1e)};
+  return c[s & 7];
+}
+
 // ------------------------------------------------------------------ style
 Style::Style() {
   title_ = Typeface::createSystemTypefaceFor(BinaryData::UrbanistExtraLight_ttf, BinaryData::UrbanistExtraLight_ttfSize);
@@ -26,6 +31,7 @@ Font Style::text(float h) const { return Font(FontOptions(text_).withHeight(h));
 Font Style::bold(float h) const { return Font(FontOptions(bold_).withHeight(h)); }
 
 void Style::drawLinearSlider(Graphics &g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle, Slider &s) {
+  if (s.isBar()) { g.setColour(ink); g.fillRect(x, y + h - 1, w, 1); return; }
   const bool vertical = s.isVertical(), hot = s.isMouseOverOrDragging();
   auto r = Rectangle<int>(x, y, w, h).toFloat();
   g.setColour(ink);
@@ -55,13 +61,15 @@ Label *Style::createSliderTextBox(Slider &s) {
 void Style::drawButtonBackground(Graphics &g, Button &b, const Colour &, bool over, bool down) {
   auto r = b.getLocalBounds().toFloat().reduced(0.5f);
   const bool on = b.getToggleState() || down;
-  g.setColour(on ? ink : paper.withAlpha(over ? 1.f : 0.55f)); g.fillRect(r);
+  // the matrix's kinds have colours of their own; everything else is black when on
+  const Colour lit = b.getRadioGroupId() == 77 ? b.findColour(TextButton::buttonOnColourId) : ink;
+  g.setColour(on ? lit : paper.withAlpha(over ? 1.f : 0.55f)); g.fillRect(r);
   g.setColour(ink); g.drawRect(r, 1.f);
 }
 void Style::drawButtonText(Graphics &g, TextButton &b, bool, bool down) {
   g.setColour(b.getToggleState() || down ? paper : ink);
   g.setFont(bold(12.f));
-  g.drawText(b.getButtonText(), b.getLocalBounds().reduced(8, 0), Justification::centredLeft);
+  g.drawText(b.getButtonText(), b.getLocalBounds().reduced(b.getWidth() > 60 ? 8 : 0, 0), b.getWidth() > 60 ? Justification::centredLeft : Justification::centred);
 }
 static TextLayout tip(const Style &st, const String &t) {
   AttributedString a; a.append(t, st.text(13.f), Style::paper); a.setLineSpacing(2.f);
@@ -143,18 +151,22 @@ void Disc::step() {
   repaint();
 }
 void Disc::paint(Graphics &g) {
-  constexpr int rings = 13, bins = rfp::Trace::kBins, shades = 12;
+  constexpr int shades = 12;
   const auto &m = p_.meters(side_);
   const auto &t = m.trace;
   const auto box = getLocalBounds().toFloat();
   const auto c = box.getCentre();
-  const float inner = 46.f, outer = box.getWidth() * 0.5f - 13.f, dr = (outer - inner) / rings;
+  const float size = box.getWidth(), k0 = size / 290.f, half = jmax(19.f, 29.f * k0);   // half the label
+  const int rings = size > 240.f ? 13 : size > 170.f ? 10 : 8, merge = size > 170.f ? 1 : 2, bins = rfp::Trace::kBins / merge;
+  const float edge = size > 170.f ? 6.f : 4.f, inner = half * 1.42f + 5.f, outer = size * 0.5f - 2.f * edge - 1.f, dr = (outer - inner) / (float)rings;
+  const float bar = jmax(0.62f, k0);
 
   // the sleeve: squares inside squares, drawn as a line receding into the corner
+  if (chosen) { g.setColour(Style::side(side_)); for (int i = 0; i < 2; i++) g.drawRect(box.reduced(1.f + edge * (float)i), edge - 1.f); }
   g.setColour(Style::ink);
   Rectangle<float> last;
   for (int i = 0; i < 3; i++) {
-    const float in = 0.5f + 6.f * (float)i;
+    const float in = 0.5f + edge * (float)i;
     const auto q = box.reduced(in);
     g.drawRect(q, 1.f);
     if (i) for (auto pr : {std::pair{last.getTopLeft(), q.getTopLeft()}, std::pair{last.getTopRight(), q.getTopRight()},
@@ -165,14 +177,15 @@ void Disc::paint(Graphics &g) {
 
   // the foil: short lines, each ring leaning its own way, catching the light in turn
   Path quiet[shades], loud[shades];
-  const uint32_t pass = t.pass.load(); const int at = t.bin.load();
+  const uint32_t pass = t.pass.load(); const int at = t.bin.load() / merge;
   for (int i = 0; i < rings; i++) {
     const uint32_t ringIndex = (pass - (uint32_t)i) % rfp::Trace::kRings;
     const float r0 = inner + (float)i * dr, lean = ((pass - (uint32_t)i) & 1u) ? 0.62f : -0.62f;
     const int fold = 2 + (int)((pass - (uint32_t)i) % 3u);
     for (int b = 0; b < bins; b++) {
       const bool future = i == 0 && b > at;
-      const float lv = future ? 0.f : t.level[ringIndex * (uint32_t)bins + (uint32_t)b].load(std::memory_order_relaxed);
+      float lv = 0.f;
+      if (!future) for (int q = 0; q < merge; q++) lv = jmax(lv, t.level[ringIndex * (uint32_t)rfp::Trace::kBins + (uint32_t)(b * merge + q)].load(std::memory_order_relaxed));
       const float a = MathConstants<float>::twoPi * ((float)b + 0.5f) / (float)bins - MathConstants<float>::halfPi;
       const float amp = std::sqrt(jlimit(0.f, 1.f, lv * 0.8f));
       const float shine = 0.5f + 0.5f * std::cos((float)fold * a + lean * 4.f + light_ * (lean > 0 ? 1.f : -1.f));
@@ -182,7 +195,7 @@ void Disc::paint(Graphics &g) {
                          p1{c.x + (r0 + len) * std::cos(a1), c.y + (r0 + len) * std::sin(a1)};
       // drawn as thin filled bars: much cheaper than stroking a thousand lines
       const bool strong = amp > 0.12f;
-      auto w = p1 - p0; w = Point<float>(-w.y, w.x) * ((strong ? 1.15f : 0.6f) / jmax(0.01f, w.getDistanceFromOrigin()));
+      auto w = p1 - p0; w = Point<float>(-w.y, w.x) * (bar * (strong ? 1.15f : 0.6f) / jmax(0.01f, w.getDistanceFromOrigin()));
       (strong ? loud : quiet)[jlimit(0, shades - 1, (int)(shine * shades))].addQuadrilateral(
           p0.x - w.x, p0.y - w.y, p1.x - w.x, p1.y - w.y, p1.x + w.x, p1.y + w.y, p0.x + w.x, p0.y + w.y);
     }
@@ -194,16 +207,122 @@ void Disc::paint(Graphics &g) {
   }
 
   // the label
-  auto label = Rectangle<float>(58.f, 58.f).withCentre(c);
-  g.setColour(Style::side(side_).interpolatedWith(Style::paper, flash_ * 0.7f)); g.fillRect(label.expanded(4.f));
-  g.setColour(Style::ink); g.drawRect(label.expanded(4.f), 1.f);
+  const float rim = jmax(3.f, 4.f * k0);
+  auto label = Rectangle<float>(half * 2.f, half * 2.f).withCentre(c);
+  g.setColour(Style::side(side_).interpolatedWith(Style::paper, flash_ * 0.7f)); g.fillRect(label.expanded(rim));
+  g.setColour(Style::ink); g.drawRect(label.expanded(rim), 1.f);
   g.setColour(Style::paper); g.fillRect(label.reduced(1.f));
   g.setColour(Style::ink); g.drawRect(label.reduced(1.f), 1.f);
   static const char *names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-  g.setFont(style_.title(27.f));
-  g.drawText(String(names[p_.shownNote(side_)]) + String(4 + p_.shownOctave(side_)), label.withTrimmedBottom(22.f).translated(0.f, 3.f), Justification::centred, false);
-  g.setFont(style_.bold(9.5f));
-  g.drawText(String(roundToInt(m.hz.load())) + " Hz", label.withTrimmedTop(36.f), Justification::centred, false);
+  const String note = String(names[p_.shownNote(side_)]) + String(4 + p_.shownOctave(side_));
+  g.setFont(style_.title(half * 0.93f));
+  g.drawText(note, label.withTrimmedBottom(half * 0.76f).translated(0.f, half * 0.1f), Justification::centred, false);
+  g.setFont(style_.bold(jmax(8.f, half * 0.33f)));
+  g.drawText(String(roundToInt(m.hz.load())) + " Hz", label.withTrimmedTop(half * 1.24f).expanded(4.f, 0.f), Justification::centred, false);
+  g.setFont(style_.bold(12.f));
+  g.setColour(Style::ink);
+  g.drawText(String(side_ + 1), box.reduced(2.f * edge + 5.f).removeFromTop(14.f), Justification::centredLeft, false);
+}
+
+// ------------------------------------------------------------------ matrix
+static const char *kindName(int k) { static const char *n[] = {"", "auto", "tone", "pitch", "level", "time", "feed"}; return n[k % rfp::LINKS]; }
+static Colour kindColour(int k) {   // chosen to stay readable with paper-coloured text
+  static const Colour c[] = {Colours::transparentBlack, Style::ink, Style::red, Style::ochre, Style::green, Colour(0xff1f4f93), Colour(0xff6b3c86)};
+  return c[k % rfp::LINKS];
+}
+MatrixView::MatrixView(Processor &p, Style &st) : p_(p), style_(st) { step(); }
+void MatrixView::step() {
+  const auto m = p_.matrix(); const int n = p_.loops();
+  if (m != shown_ || n != loops_) { shown_ = m; loops_ = n; repaint(); }
+}
+Rectangle<float> MatrixView::cell(int f, int t) const {
+  const float x0 = 20.f, y0 = 16.f, w = ((float)getWidth() - x0 - 1.f) / (float)jmax(1, loops_), h = ((float)getHeight() - y0 - 1.f) / (float)jmax(1, loops_);
+  return {x0 + w * (float)t + 0.5f, y0 + h * (float)f + 0.5f, w, h};
+}
+bool MatrixView::at(Point<float> q, int &f, int &t) const {
+  for (f = 0; f < loops_; f++) for (t = 0; t < loops_; t++) if (cell(f, t).contains(q)) return f != t;
+  return false;
+}
+void MatrixView::paint(Graphics &g) {
+  for (int i = 0; i < loops_; i++) {
+    g.setFont(style_.bold(11.f)); g.setColour(Style::side(i));
+    g.drawText(String(i + 1), cell(0, i).withY(0.f).withHeight(15.f), Justification::centred, false);
+    g.drawText(String(i + 1), cell(i, 0).withX(0.f).withWidth(16.f), Justification::centred, false);
+  }
+  for (int f = 0; f < loops_; f++) for (int t = 0; t < loops_; t++) {
+    const auto r = cell(f, t); const int k = shown_[(size_t)f][(size_t)t];
+    if (f == t) {                       // itself: hatched
+      g.saveState(); g.reduceClipRegion(r.toNearestInt()); g.setColour(Style::ink.withAlpha(0.35f));
+      for (float x = r.getX() - r.getHeight(); x < r.getRight(); x += 5.f) g.drawLine(x, r.getBottom(), x + r.getHeight(), r.getY(), 0.8f);
+      g.restoreState();
+    } else { g.setColour(Style::paper.withAlpha(k ? 1.f : 0.55f)); g.fillRect(r); if (k) { g.setColour(kindColour(k)); g.fillRect(r.reduced(2.f).translated(0.5f, 0.5f)); } }
+    g.setColour(Style::ink); g.drawRect(r.withWidth(r.getWidth() + 1.f).withHeight(r.getHeight() + 1.f), 1.f);
+    if (k && f != t) { g.setColour(Style::paper); g.setFont(style_.bold(11.f)); g.drawText(kindName(k), r, Justification::centred, false); }
+  }
+}
+// Painting on a ready-made patch copies it to "own" first, so nothing you see is lost.
+void MatrixView::put(int f, int t) {
+  auto set = [this](const String &pid, float v) {
+    auto *q = p_.params.getParameter(pid);
+    if (roundToInt(q->convertFrom0to1(q->getValue())) == roundToInt(v)) return;
+    q->beginChangeGesture(); q->setValueNotifyingHost(q->convertTo0to1(v)); q->endChangeGesture();
+  };
+  auto *patch = p_.params.getParameter(id::patch);
+  if (roundToInt(patch->convertFrom0to1(patch->getValue())) != rfp::OWN) {
+    const auto m = p_.matrix();
+    for (int a = 0; a < rfp::kMaxLoops; a++) for (int b = 0; b < rfp::kMaxLoops; b++) if (a != b) set(id::link(a, b), m[(size_t)a][(size_t)b]);
+    set(id::patch, rfp::OWN);
+  }
+  set(id::link(f, t), (float)painting_);
+  step();
+}
+void MatrixView::mouseDown(const MouseEvent &e) {
+  int f, t; painting_ = -1;
+  if (!at(e.position, f, t)) return;
+  painting_ = shown_[(size_t)f][(size_t)t] == brush ? (int)rfp::OFF : brush;     // the same kind again: off
+  put(f, t);
+}
+void MatrixView::mouseDrag(const MouseEvent &e) { int f, t; if (painting_ >= 0 && at(e.position, f, t)) put(f, t); }
+void MatrixView::mouseUp(const MouseEvent &) { painting_ = -1; }
+String MatrixView::getTooltip() {
+  int f, t;
+  if (!at(getMouseXYRelative().toFloat(), f, t)) return {};
+  const String a = "Loop " + String(f + 1), b = "loop " + String(t + 1);
+  switch (shown_[(size_t)f][(size_t)t]) {
+    case rfp::AUTO: return a + " acts on " + b + " in the way Character says.";
+    case rfp::TONE: return a + "'s sound is the ring modulator's carrier in " + b + ".";
+    case rfp::PITCH: return a + " moves " + b + "'s carrier pitch: slow drift, or FM when Character is high.";
+    case rfp::LEVEL: return "When " + a.toLowerCase() + " swells it pushes " + b + " down, then lets go.";
+    case rfp::TIME: return a + " bends " + b + "'s delay time, like tape.";
+    case rfp::FEED: return a + "'s sound goes into " + b + "'s delay.";
+    default: return a + " to " + b + ": not connected. Click to connect.";
+  }
+}
+
+// ------------------------------------------------------------------ knob
+Knob::Knob(Style &st) : style_(st) {
+  setSliderStyle(RotaryHorizontalVerticalDrag);
+  setTextBoxStyle(NoTextBox, false, 0, 0);
+  setRotaryParameters(MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true);
+}
+void Knob::paint(Graphics &g) {
+  const auto b = getLocalBounds().toFloat().reduced(1.f); const auto c = b.getCentre();
+  const float r = b.getWidth() * 0.5f, v = (float)valueToProportionOfLength(getValue());
+  const float a0 = MathConstants<float>::pi * 1.25f, a = a0 + v * MathConstants<float>::pi * 1.5f;
+  // a ring of short leaning lines, like the discs: lit up to the value
+  Path off, on;
+  for (int i = 0; i <= 40; i++) {
+    const float q = a0 + (float)i / 40.f * MathConstants<float>::pi * 1.5f;
+    const auto p0 = c.getPointOnCircumference(r - 8.f, q), p1 = c.getPointOnCircumference(r, q + 0.09f);
+    ((float)i / 40.f <= v + 1e-4f && v > 0.f ? on : off).addLineSegment({p0, p1}, 1.8f);
+  }
+  g.setColour(Style::ink.withAlpha(0.28f)); g.fillPath(off);
+  g.setColour(Style::ink); g.fillPath(on);
+  const float d = r - 13.f;
+  g.setColour(isMouseOverOrDragging() ? Style::paper : Style::paper.withAlpha(0.7f)); g.fillEllipse(Rectangle<float>(2 * d, 2 * d).withCentre(c));
+  g.setColour(Style::ink); g.drawEllipse(Rectangle<float>(2 * d, 2 * d).withCentre(c), 1.f);
+  g.drawEllipse(Rectangle<float>(2 * d - 8.f, 2 * d - 8.f).withCentre(c), 1.f);
+  g.setColour(Style::ochre); g.drawLine({c.getPointOnCircumference(d * 0.25f, a), c.getPointOnCircumference(d - 2.f, a)}, 3.f);
 }
 
 // ------------------------------------------------------------------ one side
@@ -251,13 +370,13 @@ Side::Side(Processor &p, Style &st, int side)
   delay.setTitle("Delay"); ring.setTitle("Ring mod"); reverb.setTitle("Reverb");
   delay.setDoubleClickReturnValue(true, 8.0); ring.setDoubleClickReturnValue(true, 0.5); reverb.setDoubleClickReturnValue(true, 0.6);
 
-  disc.setTooltip("Each ring is one trip through the delay, newest in the middle. Dark, long lines are loud.");
+  disc.setTooltip("Each ring is one trip through the delay, newest in the middle. Dark, long lines are loud. Click to see this loop's controls below.");
   note.setTooltip("Pitch of the ring modulator's carrier. MIDI notes set it too.");
   octave.setTooltip("Carrier an octave down or up.");
   overtone.setTooltip("A resonant filter inside the loop, on this overtone of the carrier. Only sound near it keeps going round. Open = off.");
   glide.setTooltip("How slowly the filter moves to a new overtone.");
   comp.setTooltip("How hard the loop is turned down as it gets louder.");
-  on.setTooltip("Off: the loop dies away and this side goes silent.");
+  on.setTooltip("Off: the loop dies away and goes silent.");
   input.setTooltip("Off closes the input: the loop plays on its own.");
   retune.setTooltip("Move the carrier to a new random pitch, up to an octave away. Swells in the loop do this by themselves.");
   clear.setTooltip("Silence the loop. It can start again from new input or from its own noise.");
@@ -267,16 +386,21 @@ Side::Side(Processor &p, Style &st, int side)
 }
 
 // ------------------------------------------------------------------ the whole panel
+static StringArray counts() { return {"2", "3", "4", "5", "6", "7", "8"}; }
 Panel::Panel(Processor &p, Style &st)
     : p_(p), style_(st),
       mixA_(p.params, id::mix, mix_), gainA_(p.params, id::gain, gain_), feedA_(p.params, id::feed, feed_), bpmA_(p.params, id::bpm, bpm_),
       mono_(par(p, id::mono), st, {"stereo", "mono"}, Style::ink), sync_(par(p, id::sync), st, {"own", "Live"}, Style::ink),
-      midi_(par(p, id::midi), st, {"both", "ch 1, 2"}, Style::ink) {
+      midi_(par(p, id::midi), st, {"all", "by ch"}, Style::ink), loops_(par(p, id::loops), st, counts(), Style::ochre),
+      outputs_(par(p, id::outputs), st, {"stereo mix", "pairs", "separate"}, Style::ink),
+      patch_(par(p, id::patch), st, {"ring", "pairs", "all", "own"}, Style::ink),
+      cross_(st), character_(st), crossA_(p.params, id::cross, cross_), characterA_(p.params, id::character, character_), matrix_(p, st) {
   setOpaque(true);
-  for (int s = 0; s < 2; s++) {
+  for (int s = 0; s < rfp::kMaxLoops; s++) {
     auto *d = sides_.add(new Side(p, st, s));
+    d->disc.picked = [this, s] { showPair(s / 2); };
     for (Component *c : std::initializer_list<Component *>{&d->disc, &d->note, &d->octave, &d->overtone, &d->glide, &d->comp, &d->on, &d->input,
-                                                          &d->retune, &d->clear, &d->delay, &d->ring, &d->reverb}) addAndMakeVisible(c);
+                                                          &d->retune, &d->clear, &d->delay, &d->ring, &d->reverb}) addChildComponent(c);
   }
   for (auto *f : {&mix_, &gain_, &feed_}) {
     f->setSliderStyle(Slider::LinearVertical);
@@ -285,41 +409,85 @@ Panel::Panel(Processor &p, Style &st)
     addAndMakeVisible(f);
   }
   mix_.setTitle("Mix"); gain_.setTitle("Loop gain"); feed_.setTitle("Input feed"); bpm_.setTitle("Own tempo");
+  cross_.setTitle("Cross"); character_.setTitle("Character");
   mix_.setDoubleClickReturnValue(true, 0.5); gain_.setDoubleClickReturnValue(true, 0.6); feed_.setDoubleClickReturnValue(true, 0.82);
-  bpm_.setDoubleClickReturnValue(true, 150.0);
+  bpm_.setDoubleClickReturnValue(true, 150.0); cross_.setDoubleClickReturnValue(true, 0.0); character_.setDoubleClickReturnValue(true, 0.3);
   mix_.setTooltip("Dry input against the loops. Both are full in the middle.");
-  gain_.setTooltip("How much comes back round the loop. Low dies away, high keeps going.");
+  gain_.setTooltip("How much comes back round the loops. Low dies away, high keeps going.");
   feed_.setTooltip("How much of the input goes into the loops. The dry sound stays the same.");
-  bpm_.setSliderStyle(Slider::LinearHorizontal); bpm_.setTextBoxStyle(Slider::TextBoxBelow, false, 100, 18);
-  plain(bpm_); bpm_.setColour(Slider::thumbColourId, Style::ochre);
-  bpm_.setTooltip("The tempo used when sync is on \"own\", or when the host gives none.");
-  for (auto *c : {&mono_, &sync_, &midi_}) addAndMakeVisible(c);
-  addAndMakeVisible(bpm_);
-  mono_.setTooltip("Mono: both loops get left and right mixed together.");
+  bpm_.setSliderStyle(Slider::LinearBar); bpm_.setTextBoxStyle(Slider::TextBoxLeft, false, 100, 18);
+  plain(bpm_);
+  bpm_.setTooltip("The tempo used when sync is on \"own\", or when the host gives none. Drag, or double-click to type.");
+  for (auto *c : {&mono_, &sync_, &midi_, &loops_, &outputs_, &patch_}) addAndMakeVisible(c);
+  for (auto *c : {&cross_, &character_}) addAndMakeVisible(c);
+  addAndMakeVisible(bpm_); addAndMakeVisible(matrix_);
+  mono_.setTooltip("Mono: every loop gets left and right mixed together. Stereo: odd loops get left, even loops right.");
   sync_.setTooltip("Live: delay times follow the host's tempo. Own: they use the tempo below.");
-  midi_.setTooltip("Both: every MIDI note sets both carriers. Ch 1, 2: channel 1 plays the left side, channel 2 the right.");
+  midi_.setTooltip("All: every MIDI note sets every carrier. By channel: MIDI channel 1 plays loop 1, channel 2 loop 2, and so on.");
+  loops_.setTooltip("How many loops are running.");
+  outputs_.setTooltip("Stereo mix: all loops, spread from left to right. Pairs: loops 1 + 2 on the main output, 3 + 4 on Out 2, 5 + 6 on Out 3, 7 + 8 on Out 4. "
+                      "Separate: every loop on an output of its own.");
+  patch_.setTooltip("Ring: each loop acts on the next, the last on the first. Pairs: 1 and 2, 3 and 4, ... All: everyone on everyone. Own: what you painted.");
+  cross_.setTooltip("How strongly the loops act on each other. At zero they are separate.");
+  character_.setTooltip("Slow: swells push neighbours down and drift their pitch, so the loops take turns. Fast: they modulate each other at audio speed, up to one loop's sound being the next one's carrier.");
+  static const char *tips[] = {"", "Auto: follows the Character knob.", "Tone: the sender's sound replaces the sine carrier. Works through ring mod, so keep that up.",
+    "Pitch: the sender moves the carrier. Slow drift, or FM when Character is high.", "Level: the sender's swell pushes the receiver down, then lets go.",
+    "Time: the sender bends the delay time, like tape.", "Feed: the sender's sound goes into the receiver's delay."};
+  for (int k = 1; k < rfp::LINKS; k++) {
+    auto *b = brushes_.add(new TextButton(kindName(k)));
+    b->setRadioGroupId(77); b->setClickingTogglesState(true); b->setToggleState(k == rfp::AUTO, dontSendNotification);
+    b->setTooltip(String(tips[k]) + " Pick it, then click cells above.");
+    b->setColour(TextButton::buttonOnColourId, kindColour(k));
+    b->onClick = [this, k] { matrix_.brush = k; };
+    addAndMakeVisible(b);
+  }
   setSize(W, H);
+  step();
+}
+void Panel::showPair(int pair) {
+  pair = jlimit(0, (p_.loops() - 1) / 2, pair);
+  pair_ = pair;
+  for (auto *d : sides_) {
+    const bool show = d->s / 2 == pair && d->s < p_.loops();
+    for (Component *c : std::initializer_list<Component *>{&d->note, &d->octave, &d->overtone, &d->glide, &d->comp, &d->on, &d->input,
+                                                          &d->retune, &d->clear, &d->delay, &d->ring, &d->reverb}) c->setVisible(show);
+    d->disc.setVisible(d->s < p_.loops());
+    d->disc.chosen = show && p_.loops() > 2;
+  }
+  repaint();
 }
 void Panel::resized() {
+  // the discs share the area on the left: one row up to four, two rows from five on
+  const int n = p_.loops(), rows = n > 4 ? 2 : 1, columns = n > 4 ? 4 : n, gap = 16, areaW = 600, areaH = 308;
+  const int size = jmin(290, (areaW - gap * (columns - 1)) / columns, (areaH - gap * (rows - 1)) / rows);
+  const int y0 = 104 + (areaH - rows * size - (rows - 1) * gap) / 2;
+  const int step = columns > 1 ? (areaW - size) / (columns - 1) : 0;
   for (auto *d : sides_) {
+    d->disc.setBounds(40 + (d->s % columns) * step, y0 + jmin(d->s / columns, 1) * (size + gap), size, size);
     const int x = left(d->s);
-    const int disc = d->s ? x + 110 : x, btn = d->s ? x : x + 306;
-    d->disc.setBounds(disc, 108, 290, 290);
-    d->on.setBounds(btn, 108, 94, 32); d->input.setBounds(btn, 148, 94, 32);
-    d->retune.setBounds(btn, 188, 94, 32); d->clear.setBounds(btn, 228, 94, 32);
-    d->note.setBounds(x, 428, 301, 38); d->octave.setBounds(x + 310, 428, 90, 38);
-    d->overtone.setBounds(x, 492, 301, 26); d->glide.setBounds(x + 310, 492, 90, 26);
-    d->delay.setBounds(x + 76, 530, 324, 26); d->ring.setBounds(x + 76, 558, 324, 26); d->reverb.setBounds(x + 76, 586, 324, 26);
-    d->comp.setBounds(x + 84, 620, 316, 24);
+    d->note.setBounds(x, 452, 301, 34); d->octave.setBounds(x + 310, 452, 90, 34);
+    d->overtone.setBounds(x, 510, 301, 24); d->glide.setBounds(x + 310, 510, 90, 24);
+    d->delay.setBounds(x + 76, 542, 324, 26); d->ring.setBounds(x + 76, 568, 324, 26); d->reverb.setBounds(x + 76, 594, 324, 26);
+    d->comp.setBounds(x + 84, 626, 316, 24);
+    TextButton *b[] = {&d->on, &d->input, &d->retune, &d->clear};
+    for (int i = 0; i < 4; i++) b[i]->setBounds(x + i * 102, 662, 94, 28);
   }
-  mix_.setBounds(460, 142, 40, 256); gain_.setBounds(500, 142, 40, 256); feed_.setBounds(540, 142, 40, 256);
-  mono_.setBounds(460, 428, 120, 26); sync_.setBounds(460, 492, 120, 26);
-  bpm_.setBounds(456, 526, 128, 44); midi_.setBounds(460, 620, 120, 24);
+  loops_.setBounds(740, 30, 260, 22); outputs_.setBounds(740, 60, 260, 22);
+  cross_.setBounds(666, 104, 76, 76); character_.setBounds(840, 104, 76, 76);
+  patch_.setBounds(664, 204, 336, 22);
+  matrix_.setBounds(660, 230, 341, 156);
+  for (int i = 0; i < brushes_.size(); i++) brushes_[i]->setBounds(664 + i * 56, 390, 57, 22);
+  mix_.setBounds(460, 462, 40, 140); gain_.setBounds(500, 462, 40, 140); feed_.setBounds(540, 462, 40, 140);
+  mono_.setBounds(502, 610, 78, 20); midi_.setBounds(502, 636, 78, 20); sync_.setBounds(502, 662, 78, 20);
+  bpm_.setBounds(502, 686, 78, 18);
 }
 void Panel::step() {
-  for (auto *d : sides_) { d->disc.step(); d->note.refresh(); d->octave.refresh(); repaint(readout(d->s)); }
+  if (count_ != p_.loops()) { count_ = p_.loops(); resized(); showPair(pair_ < 0 ? 0 : pair_); }
+  matrix_.step();
+  for (auto *d : sides_) if (d->s < count_) { d->disc.step(); d->note.refresh(); d->octave.refresh(); }
   bpm_.setAlpha(p_.synced.load() ? 0.35f : 1.f);
-  repaint(700, 24, 300, 66);
+  repaint(40, 698, 960, 34);
+  repaint(744, 122, 90, 40); repaint(918, 122, 90, 40);
 }
 void Panel::paint(Graphics &g) {
   // silver card
@@ -328,41 +496,57 @@ void Panel::paint(Graphics &g) {
   g.setGradientFill(foil); g.fillAll();
 
   g.setColour(Style::ochre); g.setFont(style_.title(66.f));
-  g.drawText("RECURSIVE FEEDBACK", 36, 22, 720, 70, Justification::centredLeft, false);
+  g.drawText("RECURSIVE FEEDBACK", 36, 20, 600, 70, Justification::centredLeft, false);
   g.setColour(Style::ink); g.setFont(style_.bold(12.f));
-  const float bpm = p_.bpmNow.load();
-  g.drawText("delay, ring modulation, reverb, filter, vca", 700, 38, 300, 16, Justification::centredRight, false);
-  g.drawText(String(bpm, 1) + (p_.synced.load() ? " bpm, from Live" : " bpm, own tempo"), 700, 56, 300, 16, Justification::centredRight, false);
+  g.drawText("loops", 664, 30, 76, 22, Justification::centredLeft, false);
+  g.drawText("output", 664, 60, 76, 22, Justification::centredLeft, false);
 
-  g.setFont(style_.bold(11.f));
-  g.drawFittedText("mix", 460, 108, 40, 28, Justification::centredBottom, 2);
-  g.drawFittedText("loop\ngain", 500, 108, 40, 28, Justification::centredBottom, 2);
-  g.drawFittedText("input\nfeed", 540, 108, 40, 28, Justification::centredBottom, 2);
-  g.drawText("input", 460, 410, 120, 16, Justification::centredLeft);
-  g.drawText("tempo", 460, 474, 120, 16, Justification::centredLeft);
-  g.drawText("midi notes to", 460, 602, 120, 16, Justification::centredLeft);
-  for (int s = 0; s < 2; s++) {
-    const int x = left(s);
-    g.drawText(s ? "right carrier" : "left carrier", x, 410, 200, 16, Justification::centredLeft);
-    g.drawText("octave", x + 310, 410, 90, 16, Justification::centredLeft);
-    g.drawText("filter overtone", x, 474, 200, 16, Justification::centredLeft);
-    g.drawText("glide", x + 310, 474, 90, 16, Justification::centredLeft);
-    g.drawText("delay", x, 530, 76, 26, Justification::centredLeft);
-    g.drawText("ring mod", x, 558, 76, 26, Justification::centredLeft);
-    g.drawText("reverb", x, 586, 76, 26, Justification::centredLeft);
-    g.drawText("compressor", x, 620, 84, 24, Justification::centredLeft);
+  auto knob = [&](int x, const String &name, const String &value) {
+    g.setFont(style_.bold(12.f)); g.setColour(Style::ink); g.drawText(name, x, 124, 86, 16, Justification::centredLeft, false);
+    g.setFont(style_.text(12.f)); g.setColour(Style::grey); g.drawText(value, x, 141, 86, 16, Justification::centredLeft, false);
+  };
+  knob(750, "cross", String(roundToInt(cross_.getValue() * 100.0)) + " %");
+  const double ch = character_.getValue();
+  knob(924, "character", ch < 0.34 ? "slow" : ch < 0.67 ? "between" : "fast");
+
+  g.setColour(Style::ink); g.setFont(style_.bold(11.f));
+  g.drawText("who modulates whom: rows send, columns receive", 664, 186, 336, 16, Justification::centredLeft, false);
+  g.drawFittedText("mix", 460, 432, 40, 28, Justification::centredBottom, 2);
+  g.drawFittedText("loop\ngain", 500, 432, 40, 28, Justification::centredBottom, 2);
+  g.drawFittedText("input\nfeed", 540, 432, 40, 28, Justification::centredBottom, 2);
+  g.drawText("input", 460, 610, 42, 20, Justification::centredLeft);
+  g.drawText("midi", 460, 636, 42, 20, Justification::centredLeft);
+  g.drawText("tempo", 460, 662, 42, 20, Justification::centredLeft);
+  g.drawText(String(p_.bpmNow.load(), 1) + " bpm", 460, 708, 120, 16, Justification::centredRight, false);
+
+  for (auto *d : sides_) {
+    const int s = d->s, x = left(s);
+    if (s / 2 != pair_) continue;
+    if (s >= count_) {
+      g.setFont(style_.text(12.f)); g.setColour(Style::grey);
+      g.drawText("Add a loop to use this side.", x, 452, 400, 34, Justification::centredLeft, false);
+      continue;
+    }
+    g.setFont(style_.bold(11.f));
+    g.setColour(Style::side(s)); g.fillRect(x, 432, 16, 16);
+    g.setColour(Style::paper); g.drawText(String(s + 1), x, 432, 16, 16, Justification::centred, false);
+    g.setColour(Style::ink);
+    g.drawText("carrier", x + 22, 432, 200, 16, Justification::centredLeft);
+    g.drawText("octave", x + 310, 432, 90, 16, Justification::centredLeft);
+    g.drawText("filter overtone", x, 492, 200, 16, Justification::centredLeft);
+    g.drawText("glide", x + 310, 492, 90, 16, Justification::centredLeft);
+    g.drawText("delay", x, 542, 76, 26, Justification::centredLeft);
+    g.drawText("ring mod", x, 568, 76, 26, Justification::centredLeft);
+    g.drawText("reverb", x, 594, 76, 26, Justification::centredLeft);
+    g.drawText("compressor", x, 626, 84, 24, Justification::centredLeft);
 
     const auto &m = p_.meters(s);
-    auto r = readout(s);
-    auto line = [&](const String &what, const String &value) {
-      g.setFont(style_.text(11.f)); g.setColour(Style::grey); g.drawText(what, r.removeFromTop(14), Justification::centredLeft, false);
-      g.setFont(style_.bold(12.f)); g.setColour(Style::ink); g.drawText(value, r.removeFromTop(16), Justification::centredLeft, false);
-      r.removeFromTop(8);
-    };
-    line(m.clamped.load() ? "delay (longest)" : "delay", String(m.delaySeconds.load(), 2) + " s");
-    line("compressor", String(jmin(0.f, Decibels::gainToDecibels(m.comp.load())), 1) + " dB");
     const float fhz = m.filterHz.load();
-    line("filter", fhz > 0.f ? String(roundToInt(fhz)) + " Hz" : String("open"));
+    const String info[] = {String(m.delaySeconds.load(), 2) + " s" + (m.clamped.load() ? " (longest)" : ""),
+                           "comp " + String(jmin(0.f, Decibels::gainToDecibels(m.comp.load())), 1) + " dB",
+                           fhz > 0.f ? "filter " + String(roundToInt(fhz)) + " Hz" : String("filter open")};
+    g.setFont(style_.text(12.f)); g.setColour(Style::grey);
+    for (int i = 0; i < 3; i++) g.drawText(info[i], x + i * 102, 700, 110, 16, Justification::centredLeft, false);
   }
 }
 

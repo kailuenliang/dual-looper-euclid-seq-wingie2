@@ -135,8 +135,72 @@ static void robust() {
   CHECK(e->meters[0].clamped.load(), "not clamped"); CHECK(!e->meters[1].clamped.load(), "clamped");
 }
 
+// ------------------------------------------------------------------ 2 to 8 loops, cross modulation
+struct Run { std::vector<float> o[rfp::Engine::kMaxOuts]; };
+static Run play(rfp::Engine &e, double sec, bool sound) {
+  Run r; const int n = (int)(sec * 44100 / 64) * 64; float *p[rfp::Engine::kMaxOuts];
+  std::vector<float> l((size_t)n), q((size_t)n);
+  if (sound) for (int i = 0; i < n; i++) { l[(size_t)i] = src(0, i); q[(size_t)i] = src(1, i); }
+  for (int c = 0; c < rfp::Engine::kMaxOuts; c++) { r.o[c].resize((size_t)n); p[c] = r.o[c].data(); }
+  e.process(l.data(), q.data(), p, n);
+  return r;
+}
+static double rms(const std::vector<float> &v, size_t a = 0, size_t b = (size_t)-1) { return SimT<W2App>::rms(v, a, b); }
+static std::unique_ptr<rfp::Engine> many(int loops, float cross, float character, int patch) {
+  auto e = std::make_unique<rfp::Engine>(); e->prepare(44100, true);
+  e->set.loops = loops; e->set.cross = cross; e->set.character = character; e->set.gain = 0.7f;
+  static const int st[] = {8, 8, 6, 10, 7, 12, 5, 14}, nt[] = {0, 0, 7, 0, 4, 7, 0, 2};
+  for (int s = 0; s < 8; s++) { e->set.side[s].delaySteps = st[s]; e->set.side[s].note = nt[s]; }
+  rfp::fillPatch(e->set.matrix, patch, loops);
+  return e;
+}
+static void loops() {
+  const auto base = play(*many(2, 0.f, 0.f, rfp::RING), 10, true);
+  {   // cross at zero: the first two loops don't care how many others there are, nor what the matrix says
+    auto e = many(8, 0.f, 1.f, rfp::ALL); e->set.outputs = rfp::IN_PAIRS; const auto r = play(*e, 10, true);
+    double d = 0; for (size_t i = 0; i < r.o[0].size(); i++) for (int c = 0; c < 4; c++) d = std::max(d, (double)std::fabs(r.o[c][i] - base.o[c][i]));
+    CHECK(d == 0.0, "%g", d);
+    for (int s = 0; s < 8; s++) CHECK(rms(r.o[2 + s]) > 0.01, "loop %d silent", s + 1);
+  }
+  for (int out : {rfp::STEREO_MIX, rfp::IN_PAIRS, rfp::SEPARATE}) {
+    auto e = many(4, 0.f, 0.f, rfp::RING); e->set.outputs = out; const auto r = play(*e, 6, true);
+    CHECK(rms(r.o[0]) > 0.01 && rms(r.o[1]) > 0.01, "main out %d", out);
+    if (out == rfp::IN_PAIRS) CHECK(r.o[0] == r.o[2] && r.o[1] == r.o[3], "pairs");
+    if (out == rfp::SEPARATE) CHECK(r.o[0] == r.o[2] && r.o[1] == r.o[2], "separate");
+    CHECK(rms(r.o[6]) == 0 && rms(r.o[9]) == 0, "unused loops must be silent");
+  }
+  for (int n = 2; n <= 8; n++) for (int patch : {rfp::RING, rfp::PAIRS, rfp::ALL}) for (float ch : {0.f, 0.5f, 1.f}) {
+    auto e = many(n, 1.f, ch, patch); play(*e, 3, true);
+    for (auto &s : e->set.side) s.inputOpen = false;
+    const auto r = play(*e, 8, false);
+    int alive = 0; bool fine = true; for (int s = 0; s < n; s++) { alive += rms(r.o[2 + s], r.o[0].size() / 2) > 0.005; for (float v : r.o[2 + s]) fine = fine && std::isfinite(v) && std::fabs(v) <= 1.f; }
+    CHECK(fine, "bad samples"); CHECK(alive >= (n + 1) / 2, "%d loops, patch %d, character %.1f: only %d still sound", n, patch, ch, alive);
+  }
+  // every kind of connection 1 > 2 changes loop 2 and leaves loop 1 alone
+  static const char *nm[] = {"off", "auto", "tone", "pitch", "level", "time", "feed"};
+  for (int k = 0; k < rfp::LINKS; k++) {
+    auto e = many(2, 1.f, 0.5f, rfp::OWN); e->set.matrix[0][1] = (uint8_t)k; const auto r = play(*e, 10, true);
+    double d1 = 0, d2 = 0; for (size_t i = 0; i < r.o[0].size(); i++) { d1 = std::max(d1, (double)std::fabs(r.o[2][i] - base.o[2][i])); d2 += std::pow(r.o[3][i] - base.o[3][i], 2); }
+    d2 = std::sqrt(d2 / (double)r.o[0].size());
+    printf("1 > 2 %-5s: loop 2 differs by %.4f rms (level %.3f)\n", nm[k], d2, rms(r.o[3]));
+    // "off" goes through the cross-modulation path with nothing connected: only rounding may differ
+    CHECK(d1 < 0.02, "loop 1 changed by %g", d1); CHECK(k == rfp::OFF ? d2 < 1e-3 : d2 > 0.01, "%s %g", nm[k], d2);
+  }
+  {   // changing the number of loops while it plays: no clicks louder than the music, no leftovers
+    auto e = many(2, 0.6f, 0.4f, rfp::RING);
+    for (int n : {8, 3, 5, 2, 8}) { e->set.loops = n; rfp::fillPatch(e->set.matrix, rfp::RING, n); const auto r = play(*e, 2, true); for (int s = n; s < 8; s++) CHECK(rms(r.o[2 + s], r.o[0].size() / 2) == 0, "loop %d still there", s + 1); }
+  }
+  for (float ch : {0.f, 1.f}) {   // how the ring moves: level of each loop every 2 s
+    auto e = many(4, 1.f, ch, rfp::RING); play(*e, 5, true); for (auto &s : e->set.side) s.inputOpen = false; const auto r = play(*e, 40, false);
+    printf("ring of 4, character %.0f\n", ch);
+    for (int s = 0; s < 4; s++) { for (int t = 0; t < 20; t++) printf(" %.2f", rms(r.o[2 + s], (size_t)t * 88200, (size_t)(t + 1) * 88200)); printf("\n"); }
+  }
+  { auto e = many(8, 1.f, 0.7f, rfp::ALL); const auto t0 = std::chrono::steady_clock::now(); play(*e, 20, true);
+    printf("8 loops, all connected: %.1f %% of one core\n", 5 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()); }
+}
+
 int main() {
-  sameAsWingie(); rates(); tempo(); robust();
+  sameAsWingie(); rates(); tempo(); robust(); loops();
   printf("%d/%d checks passed\n", ok, ok + bad);
   return bad ? 1 : 0;
 }
