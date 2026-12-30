@@ -10,7 +10,7 @@ html{background:var(--ground)}
 body{color:var(--line);font:700 12px/15px 'Courier New',Courier,monospace;overflow-x:hidden}
 #panel{position:relative;width:1040px;height:770px;transform-origin:0 0;user-select:none;-webkit-user-select:none}
 .words #panel{height:966px}
-#panel>*,#edit>*,#bench>*{position:absolute}
+#panel>*,#edit>*,#blip>*,#bench>*{position:absolute}
 .w{white-space:nowrap}body:not(.words) .w,body:not(.words) #bench{display:none}
 .big{font-size:15px}
 button,select{font:inherit;color:var(--line);background:none;border:1.2px solid var(--line);border-radius:0;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;overflow:hidden}
@@ -32,7 +32,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radiu
 #matrix div{position:relative;display:flex;align-items:center;justify-content:center;min-height:0}
 #matrix .x{cursor:pointer;touch-action:none}
 #matrix i{width:9px;height:9px;border:1.2px solid var(--line);border-radius:50%;background:var(--ground)}
-#matrix .x:hover{background:none}#matrix .x:hover i{width:15px;height:15px}
+#matrix i.out{border-style:dashed}#matrix .brow{border-top:1px dashed var(--line)}#matrix .bcol{border-left:1px dashed var(--line)}#matrix .brow~.brow.bcol,#matrix .self.bcol{border-left:1px dashed var(--line)}#matrix .x:hover{background:none}#matrix .x:hover i{width:15px;height:15px}
 #matrix .self::after{content:'';width:3px;height:3px;border-radius:50%;background:var(--line);opacity:.6}
 #matrix .h::before{content:'';position:absolute;left:0;right:0;top:50%;height:1px;background:var(--line);opacity:.55}
 #matrix .v:not(.h)::before{content:'';position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--line);opacity:.55}
@@ -46,7 +46,7 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radiu
 #map{left:0;top:0;width:0;height:0;z-index:5}#map b{position:absolute;border:1.2px dashed var(--line);display:flex;align-items:flex-start;justify-content:flex-end;pointer-events:none}
 #map b span{background:var(--ground);border:1.2px solid var(--line);padding:0 3px;font-size:10px;line-height:12px;margin:-7px -7px 0 0;white-space:nowrap}#map b.pick{border:2.4px solid var(--line);background:rgba(246,238,116,.25)}
 #map b.pick span,#map b.seen span{background:var(--line);color:var(--ground)}
-#mapbar{left:340px;top:556px;width:470px;display:none;flex-wrap:wrap;gap:6px}.map #mapbar{display:flex}#mapbar p{width:100%;height:15px;overflow:hidden;white-space:nowrap}#mapbar button{height:20px;padding:0 8px;font-size:11px}
+#mapbar{left:400px;top:556px;width:420px;display:none;flex-wrap:wrap;gap:6px}.map #mapbar{display:flex}#mapbar p{width:100%;height:15px;overflow:hidden;white-space:nowrap}#mapbar button{height:20px;padding:0 8px;font-size:11px}
 </style>
 </head>
 <body>
@@ -62,11 +62,13 @@ const NOTES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const PATCHES=['ring','pairs','all','own'];
 const TUNE=[['push','level push',0,1,.92,'How far a swelling loop pushes the others down.'],['drift','slow drift',0,24,7,'Semitones the pitch drifts when Character is slow.'],['fm','fast FM',0,8,2,'How deep the pitch is modulated when Character is fast.'],
   ['bend','time bend',0,.2,.08,'How far a "time" link bends the delay.'],['feed','cross feed',0,1.5,.6,'How loud a "feed" link is.'],['tire','grip',.5,20,6,'Seconds until a loop that stays loud lets go of the others.']];
+const BLIP=['rate1','rate2','chaos','lock','body','pitch','pins','level'];
 function fresh(){
   const steps=[8,8,6,10,7,12,5,14], notes=[0,0,7,0,4,7,0,2], oct=[0,0,0,-1,0,-1,1,0];
   return {mix:.5,gain:.6,feed:.82,mono:true,bpm:120,loops:4,cross:.4,character:.3,patch:0,outputs:0,
     links:[...Array(N)].map(()=>Array(N).fill(0)),amount:[...Array(N)].map(()=>Array(N).fill(1)),
     side:steps.map((d,s)=>({on:true,input:true,note:notes[s],octave:oct[s],delay:d,ring:.5,reverb:.6,comp:1,overtone:0,glide:1})),
+    blip:{on:false,seen:false,rate1:.41,rate2:.45,chaos:.5,lock:0,body:.2,pitch:.5,pins:0,level:.6,own:0,to:Array(N).fill(0),toAmount:Array(N).fill(1),from:Array(N).fill(0),fromAmount:Array(N).fill(1)},
     tune:Object.fromEntries(TUNE.map(t=>[t[0],t[4]]))};
 }
 // Only takes over what it knows, in range, so pasted text can't break anything.
@@ -79,6 +81,8 @@ function adopt(o){
   d.amount=d.amount.map((r,a)=>r.map((_,b)=>num(o.amount?.[a]?.[b],0,1,1)));
   d.side=d.side.map((x,s)=>{const q=o.side?.[s]||{};return {on:yes(q.on,x.on),input:yes(q.input,x.input),note:int(q.note,0,11,x.note),octave:int(q.octave,-1,1,x.octave),delay:int(q.delay,1,64,x.delay),
     ring:num(q.ring,0,1,x.ring),reverb:num(q.reverb,0,1,x.reverb),comp:int(q.comp,0,3,x.comp),overtone:int(q.overtone,0,12,x.overtone),glide:int(q.glide,0,2,x.glide)};});
+  const q=o.blip||{};d.blip.on=yes(q.on,false);d.blip.seen=yes(q.seen,false);d.blip.own=int(q.own,0,1,0);for(const k of BLIP)d.blip[k]=num(q[k],0,1,d.blip[k]);
+  for(const [k,b,x] of [['to',6,0],['from',6,0],['toAmount',1,1],['fromAmount',1,1]])d.blip[k]=d.blip[k].map((_,i)=>k.length>4?num(q[k]?.[i],0,b,x):int(q[k]?.[i],0,b,x));
   for(const t of TUNE)d.tune[t[0]]=num(o.tune?.[t[0]],t[2],t[3],t[4]);
   return d;
 }
@@ -91,11 +95,14 @@ function matrix(){
 }
 const outs=()=>ctx?Math.max(2,Math.min(8,ctx.destination.maxChannelCount)):2;
 const separate=()=>S.outputs===1&&(!ctx||outs()>=S.loops);
+// the first of the Blippoo's two outputs, counted from 0: with the mix, or the next free pair on the card
+const blipAt=()=>{const c=separate()?S.loops:2;return S.blip.own&&ctx&&c+2<=outs()?c:0;};
 function send(){
   const t=S.tune, p=[S.mix,S.gain,S.feed,+S.mono,S.bpm,S.loops,S.cross,S.character,...TUNE.map(q=>t[q[0]]),0,0];
   for(const d of S.side)p.push(+d.on,+d.input,d.note,d.octave,d.delay,d.ring,d.reverb,d.comp,d.overtone,d.glide);
   p.push(...matrix().flat(),...(S.patch===3?S.amount.flat():Array(64).fill(1)));
-  node?.port.postMessage({params:p,separate:separate()});
+  const b=S.blip;p.push(+b.on,...BLIP.map(k=>b[k]),0,...b.to,...b.toAmount,...b.from,...b.fromAmount);
+  node?.port.postMessage({params:p,separate:separate(),blip:blipAt()});
   try{localStorage.setItem('rf-prototype',JSON.stringify(S));}catch{}
 }
 // ---- building blocks: each returns an element and remembers how to show the current settings.
@@ -113,6 +120,7 @@ const ART={
   play:'<path class="f" d="M4 2 14 8 4 14Z"/>',stop:'<path class="f" d="M3 3H13V13H3Z"/>',
   auto:'<path class="f" d="M3 3H13V13H3Z"/>',tone:'<path d="M1 8C3 1 6 1 8 8S13 15 15 8"/>',pitch:'<path d="M1 12 5 4 9 12 13 4 15 8"/>',level:'<path d="M2 3V13H14Z"/>',time:'<path d="M2 3V13M5 3V13M9 3V13M14 3V13"/>',feed:'<path d="M1 8H14M9 3 14 8 9 13"/>',
   ring:'<path d="M3 3H13V13H3ZM11 1 13 3 11 5"/>',pairs:'<path d="M1 5H5V11H1ZM11 5H15V11H11ZM5 8H11"/>',all:'<path d="M2 2H14V14H2ZM2 2 14 14M14 2 2 14"/>',own:'<path d="M2 14 4 9 11 2 14 5 7 12Z"/>',
+  mix:'<path d="M2 4 8 8 2 12M2 8H14"/>',own2:'<path d="M2 5H14M10 2 14 5 10 8M2 12H14M10 9 14 12 10 15"/>',own3:'<path d="M5 4A5.5 5.5 0 1 0 11 4M8 1V8"/>',
   loop:'<path d="M3 5H13V13H3V5L6 2M3 5 6 8"/>',input:'<path d="M1 8H9M5 4 9 8 5 12M13 2V14"/>',retune:'<path d="M8 1 15 8 8 15 1 8Z"/>',clear:'<path d="M3 3 13 13M13 3 3 13"/>',midi:'<circle cx="8" cy="8" r="7"/><path class="f" d="M3 7H5.4V9.4H3ZM10.6 7H13V9.4H10.6ZM6.8 3H9.2V5.4H6.8Z"/>'};
 const art=(n,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 16 16" aria-hidden="true">${ART[n]}</svg>`;
 // a pin for the matrix: a round head with its kind cut into it
@@ -139,29 +147,46 @@ text('recursive feedback',40,14,panel,'big');
 // ---- the matrix.  Pointing at a cell lights up the two loops it connects.
 const RX=700;
 let over=null,held=null;const grid=el('div','',panel,[RX,40,300,300]);grid.id='matrix';let painting=-1;
-text('rows act on columns',RX,14);const strength=text('',RX+190,14);strength.style.width='110px';strength.style.textAlign='right';shows.push(()=>strength.textContent=held?.moved?pct(S.amount[held.a][held.b]):'');
+text('rows act on columns',RX,14);const strength=text('',RX+190,14);strength.style.width='110px';strength.style.textAlign='right';shows.push(()=>strength.textContent=held?.moved?pct(pinAt(held.a,held.b)[1]):'');
 const says=['is not connected to','acts, the way character says, on','replaces the ring mod carrier of','moves the pitch of','pushes down, when it swells,','bends the delay time of','feeds its sound into'];
+// every pin by row and column; index N is the Blippoo, which has pins of its own whatever the patch
+function pinAt(a,b){return a===N?[S.blip.to[b],S.blip.toAmount[b]]:b===N?[S.blip.from[a],S.blip.fromAmount[a]]:[matrix()[a][b],S.patch===3?S.amount[a][b]:1];}
+function setPin(a,b,k,v=1){
+  if(a===N){S.blip.to[b]=k;S.blip.toAmount[b]=v;}else if(b===N){S.blip.from[a]=k;S.blip.fromAmount[a]=v;}else{own();S.links[a][b]=k;S.amount[a][b]=v;}}
+const allPins=()=>[...matrix().flat(),...(S.blip.on?[...S.blip.to.slice(0,S.loops),...S.blip.from.slice(0,S.loops)]:[])];
 function own(){if(S.patch!==3){S.links=matrix().map(r=>[...r]);S.amount=S.links.map(r=>r.map(()=>1));S.patch=3;}}
 function choosePatch(i){if(i===3&&S.patch!==3&&!S.links.flat().some(Boolean))S.links=matrix().map(r=>[...r]);S.patch=i;}
-function put(e){const a=+e.dataset.a,b=+e.dataset.b;own();S.links[a][b]=painting;S.amount[a][b]=1;changed();}
+function put(e){const a=+e.dataset.a,b=+e.dataset.b;setPin(a,b,painting);changed();}
 // An empty hole takes a pin (keep dragging for more).  A pin is pulled out with a click; dragged up or down it gets stronger or weaker.
-grid.onpointerdown=e=>{const x=e.target.closest('.x');if(!x)return;e.preventDefault();const a=+x.dataset.a,b=+x.dataset.b,k=matrix()[a][b];
-  if(k===0||k!==brush){painting=brush;put(x);}else held={a,b,y:e.clientY,from:S.patch===3?S.amount[a][b]:1,moved:false};};
+grid.onpointerdown=e=>{const x=e.target.closest('.x');if(!x)return;e.preventDefault();const a=+x.dataset.a,b=+x.dataset.b,[k,v]=pinAt(a,b);
+  if(k===0||k!==brush){painting=brush;put(x);}else held={a,b,y:e.clientY,from:v,k,moved:false};};
 addEventListener('pointermove',e=>{
-  if(held){const d=held.y-e.clientY;if(Math.abs(d)>3)held.moved=true;if(held.moved){own();S.amount[held.a][held.b]=Math.min(1,Math.max(.1,held.from+d/120));changed();}return;}
+  if(held){const d=held.y-e.clientY;if(Math.abs(d)>3)held.moved=true;if(held.moved){setPin(held.a,held.b,held.k,Math.min(1,Math.max(.1,held.from+d/120)));changed();}return;}
   const x=document.elementFromPoint(e.clientX,e.clientY)?.closest?.('.x'),o=x?[+x.dataset.a,+x.dataset.b]:null;
   if(String(o)!==String(over)){over=o;for(let s=0;s<S.loops;s++)frame(s);for(const q of grid.children){q.classList.toggle('h',!!o&&+q.dataset.a===o[0]);q.classList.toggle('v',!!o&&+q.dataset.b===o[1]);}}
-  if(painting>=0&&x&&!matrix()[x.dataset.a][x.dataset.b])put(x);});
-addEventListener('pointerup',()=>{if(held&&!held.moved){own();S.links[held.a][held.b]=0;changed();}held=null;painting=-1;});addEventListener('pointercancel',()=>{held=null;painting=-1;});
-let gridOf=0;const nums=[];const clearPins=()=>{if(matrix().flat().some(Boolean)){own();pulled=[S.links,S.amount];S.links=S.links.map(r=>r.map(()=>0));}else if(pulled)[S.links,S.amount]=pulled.map(m=>m.map(r=>[...r]));changed();};
-for(let i=0;i<N;i++){nums.push([text(i+1,0,0),text(i+1,0,0)]);}
+  if(painting>=0&&x&&!pinAt(+x.dataset.a,+x.dataset.b)[0])put(x);});
+addEventListener('pointerup',()=>{if(held&&!held.moved){setPin(held.a,held.b,0);changed();}held=null;painting=-1;});addEventListener('pointercancel',()=>{held=null;painting=-1;});
+let gridOf=0;const nums=[];const clearPins=()=>{const b=S.blip;if(allPins().some(Boolean)){own();pulled=[S.links,S.amount,[...b.to],[...b.from]];S.links=S.links.map(r=>r.map(()=>0));if(b.on){b.to.fill(0);b.from.fill(0);}}
+  else if(pulled){[S.links,S.amount]=[pulled[0],pulled[1]].map(m=>m.map(r=>[...r]));if(b.on){b.to=[...pulled[2]];b.from=[...pulled[3]];}}changed();};
+for(let i=0;i<=N;i++){const t=i<N?i+1:'b';nums.push([text(t,0,0),text(t,0,0)]);}
+const intoBlip=['is not connected to','writes the bits of','writes the bits of','moves the pitch of','hushes, when it is loud,','speeds up and slows down','feeds its sound through'];
 shows.push(()=>{
-  const n=S.loops,m=matrix(),w=300/n;
-  nums.forEach(([r,c],i)=>{r.hidden=c.hidden=i>=n;place(r,RX-16,40+w*(i+.5)-8);place(c,RX+w*(i+.5)-4,342);});
-  if(gridOf!==n){gridOf=n;grid.replaceChildren();grid.style.gridTemplate=`repeat(${n},minmax(0,1fr)) / repeat(${n},minmax(0,1fr))`;
-    for(let a=0;a<n;a++)for(let b=0;b<n;b++){const e=el('div',a===b?'self':'x',grid);e.dataset.a=a;e.dataset.b=b;}}
-  for(const e of grid.querySelectorAll('.x')){const a=+e.dataset.a,b=+e.dataset.b,k=m[a][b];v=S.patch===3?S.amount[a][b]:1,id=k+'/'+v+'/'+n;if(e.dataset.k!==id){e.dataset.k=id;const big=Math.min(34,w*.8);e.innerHTML=k?pin(KINDS[k],big*(.42+.58*v)):'<i></i>';}e.title=words()?`Loop ${a+1} ${says[k]} loop ${b+1}.${k?' Strength '+pct(v)+'.':''}`:'';}
+  const e=S.blip.on,n=S.loops+e,w=300/n,at=i=>i===S.loops&&e?N:i;
+  nums.forEach(([r,c],i)=>{const k=i===N?S.loops:i;r.hidden=c.hidden=i===N?!e:i>=S.loops;place(r,RX-16,40+w*(k+.5)-8);place(c,RX+w*(k+.5)-4,342);});
+  if(gridOf!==n+'/'+e){gridOf=n+'/'+e;grid.replaceChildren();grid.style.gridTemplate=`repeat(${n},minmax(0,1fr)) / repeat(${n},minmax(0,1fr))`;
+    for(let a=0;a<n;a++)for(let b=0;b<n;b++){const e=el('div',a===b?'self':'x',grid);e.dataset.a=at(a);e.dataset.b=at(b);if(at(a)===N)e.classList.add('brow');if(at(b)===N)e.classList.add('bcol');}}
+  drawPins();
 });
+// The pins as you put them in.  While the Blippoo moves them: as they are at this moment, with a ring where yours is.
+function drawPins(){
+  const n=S.loops+S.blip.on,w=300/n,big=Math.min(34,w*.8),m=matrix(),live=S.blip.on&&S.blip.pins>0&&M?.pins&&ctx?.state==='running'&&!held;
+  for(const e of grid.querySelectorAll('.x')){
+    const a=+e.dataset.a,b=+e.dataset.b,box=a===N||b===N;let [k,v]=box?pinAt(a,b):[m[a][b],S.patch===3?S.amount[a][b]:1];const mine=k;
+    if(live&&!box){k=M.pins[3+a*N+b];v=Math.round(M.pins[67+a*N+b]*20)/20;if(v<.05)k=0;}
+    const id=k+'/'+v+'/'+n+'/'+(k?0:mine);if(e.dataset.k!==id){e.dataset.k=id;e.innerHTML=k?pin(KINDS[k],big*(.42+.58*v)):mine?`<i class="out" style="width:${big*.8}px;height:${big*.8}px"></i>`:'<i></i>';}
+    const who=i=>i===N?'the Blippoo':'loop '+(i+1);if(words()){const t=`${a===N?'The Blippoo':'Loop '+(a+1)} ${b===N?intoBlip[mine]:a===N&&mine===1?'feeds its sound into':says[mine]} ${who(b)}.${mine?' Strength '+pct(pinAt(a,b)[1])+'.':''}`;if(e.title!==t)e.title=t;}else if(e.title)e.title='';
+  }
+}
 // pull out every pin; on an empty board the same button puts them back
 let pulled=null;
 button('clear pins',[1009,40,22,22],clearPins,{pic:'clear',mid:'clearpins',help:'Pull out every pin. Press again to put them back.'});
@@ -170,14 +195,14 @@ cells(KINDS.slice(1),()=>brush-1,i=>brush=i+1,[RX,364,300,26],{pics:KINDS.slice(
 KINDS.slice(1).forEach((k,i)=>{const t=text(k,RX+i*50,391);t.style.width='50px';t.style.textAlign='center';});
 cells(PATCHES,()=>S.patch,choosePatch,[RX,414,300,26],{pics:PATCHES,name:'patch',mid:'patch',help:'Ring: each loop acts on the next. Pairs: 1 and 2, 3 and 4. All: everyone on everyone. Own: what you painted.'});
 PATCHES.forEach((k,i)=>{const t=text(k,RX+i*75,441);t.style.width='75px';t.style.textAlign='center';});
-function knob(name,key,x,say,reset,help){
-  const c=el('canvas','',panel,[x,466,72,72]);c.width=c.height=216;c.mid=key;c.tabIndex=0;for(const [k,v] of [['role','slider'],['aria-label',name],['aria-valuemin',0],['aria-valuemax',100]])c.setAttribute(k,v);tip(c,help);c.style.touchAction='none';c.style.cursor='ns-resize';
-  const val=text('',x-10,541);val.style.cssText+=';width:92px;text-align:center;white-space:pre';
-  const set=v=>{S[key]=Math.min(1,Math.max(0,v));changed();};
-  c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);const y=e.clientY,v=S[key];c.onpointermove=m=>set(v+(y-m.clientY)/(m.shiftKey?800:200));};
+function knob(name,key,x,say,reset,help,{o=()=>S,parent=panel,y=466,mid=key,size=72}={}){
+  const c=el('canvas','',parent,[x,y,size,size]);c.width=c.height=216;c.mid=mid;c.tabIndex=0;for(const [k,v] of [['role','slider'],['aria-label',name],['aria-valuemin',0],['aria-valuemax',100]])c.setAttribute(k,v);tip(c,help);c.style.touchAction='none';c.style.cursor='ns-resize';
+  const val=text('',x+size/2-46,y+size+3,parent);val.style.cssText+=';width:92px;text-align:center;white-space:pre';
+  const set=v=>{o()[key]=Math.min(1,Math.max(0,v));changed();};
+  c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);const y=e.clientY,v=o()[key];c.onpointermove=m=>set(v+(y-m.clientY)/(m.shiftKey?800:200));};
   c.onpointerup=c.onpointercancel=()=>c.onpointermove=null;c.ondblclick=()=>set(reset);
-  c.onkeydown=e=>{const d={ArrowUp:.02,ArrowRight:.02,ArrowDown:-.02,ArrowLeft:-.02}[e.key];if(d){e.preventDefault();set(S[key]+d);}};
-  shows.push(()=>{const v=S[key],g=c.getContext('2d'),a=Math.PI*(1.25+v*1.5);g.setTransform(3,0,0,3,0,0);g.clearRect(0,0,72,72);g.translate(36,36);g.strokeStyle=LINE;
+  c.onkeydown=e=>{const d={ArrowUp:.02,ArrowRight:.02,ArrowDown:-.02,ArrowLeft:-.02}[e.key];if(d){e.preventDefault();set(o()[key]+d);}};
+  shows.push(()=>{const v=o()[key],g=c.getContext('2d'),a=Math.PI*(1.25+v*1.5),z=216/72;g.setTransform(z,0,0,z,0,0);g.clearRect(0,0,72,72);g.translate(36,36);g.strokeStyle=LINE;
     g.lineWidth=1.3;g.beginPath();g.arc(0,0,24,0,7);g.stroke();
     g.beginPath();g.moveTo(0,0);g.lineTo(24*Math.sin(a),-24*Math.cos(a));g.stroke();
     if(v>0){g.lineWidth=3;g.beginPath();g.arc(0,0,33,Math.PI*.75,Math.PI*(.75+1.5*v));g.stroke();}
@@ -192,7 +217,7 @@ knob('character','character',RX+92,v=>v<.34?'slow':v<.67?'between':'fast',.3,'Sl
 // ---- the loops: a sleeve of nested frames; each wavy square inside is one trip through the delay, newest in the middle
 let open1=-1;
 const frames=[...Array(N)].map((_,s)=>{const c=el('canvas','loop');c.tabIndex=0;c.setAttribute('role','button');c.setAttribute('aria-label','loop '+(s+1));tip(c,'Each square is one trip through the delay, newest in the middle. Click for this loop\'s controls.');
-  c.onclick=()=>{open1=open1===s?-1:s;draw();};c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();c.onclick();}};return c;});
+  c.onclick=()=>{open1=open1===s?-1:s;if(open1>=0)blipOpen=false;draw();};c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();c.onclick();}};return c;});
 shows.push(()=>{
   if(open1>=S.loops)open1=-1;
   const n=S.loops,cols=[0,0,2,3,2,3,3,4,4][n],rows=Math.ceil(n/cols),gap=20,size=Math.floor(Math.min((600-gap*(cols-1))/cols,(498-gap*(rows-1))/rows)),w=cols*size+(cols-1)*gap,h=rows*size+(rows-1)*gap;
@@ -221,13 +246,33 @@ function frame(s){
   if(words()){g.font="700 13px 'Courier New',monospace";g.textAlign='center';g.fillText(s+1,mid,mid+4);}   // its number, or a square: full = on
   else{g.lineWidth=1.3;g.beginPath();g.rect(mid-e,mid-e,2*e,2*e);d.on?g.fill():g.stroke();}
 }
+// ---- the Blippoo: a small box under the loops shows its sixteen bits; its knobs take the place of a loop's controls
+const blipBox=el('canvas','',panel,[340,560,34,34]);blipBox.width=blipBox.height=102;blipBox.tabIndex=0;blipBox.style.cursor='pointer';blipBox.setAttribute('role','button');blipBox.setAttribute('aria-label','Blippoo');text('blippoo',340,596);
+tip(blipBox,'A chaotic little instrument after Rob Hordijk. The dots are its sixteen bits. Click for its knobs.');
+let blipOpen=false;blipBox.onclick=()=>{blipOpen=!blipOpen;if(blipOpen){open1=-1;S.blip.on=S.blip.on||!S.blip.seen;S.blip.seen=true;}changed();};blipBox.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();blipBox.onclick();}};
+function drawBlip(){
+  const g=blipBox.getContext('2d'),on=S.blip.on,p=on&&M?.pins,bits=p?p[0]|p[1]<<8:0;g.setTransform(3,0,0,3,0,0);g.clearRect(0,0,34,34);g.strokeStyle=g.fillStyle=LINE;
+  g.lineWidth=blipOpen?2.6:1.2;g.strokeRect(g.lineWidth/2,g.lineWidth/2,34-g.lineWidth,34-g.lineWidth);
+  for(let i=0;i<16;i++){const x=8+(i%4)*6,y=8+(i>>2)*6;g.beginPath();g.arc(x,y,bits>>i&1?2.4:on?1:.6,0,7);g.fill();}
+}
+shows.push(drawBlip);
+const blip=el('div','',panel,[0,0]);blip.id='blip';shows.push(()=>blip.style.display=blipOpen?'':'none');
+const speed=v=>{const f=.1*2**(15.6*v);return f<10?f.toFixed(1)+' Hz':f<1000?Math.round(f)+' Hz':(f/1000).toFixed(1)+' kHz';};
+[['rate 1','rate1',speed,.41,'The first oscillator. Slow makes clicks, fast makes tones.'],['rate 2','rate2',speed,.45,'The second oscillator. The two disturb each other.'],['chaos','chaos',pct,.5,'How far the rungler bends both oscillators and the pitches.'],
+ ['lock','lock',v=>v<.01?'open':v>.985?'locked':pct(v),0,'Open: always new. Turned up: the pattern repeats and changes slowly. Locked: the same eight steps for ever.'],
+ ['body','body',v=>v<.3?'click':v<.55?'ring':'blippoo',.2,'From dry clicks, through ringing ones, to the filters of the Blippoo Box.'],['pitch','pitch',v=>{const f=120*2**(6*v);return f<1000?Math.round(f)+' Hz':(f/1000).toFixed(1)+' kHz';},.5,'Where the clicks and filters sit.'],
+ ['pins','pins',v=>v<.01?'still':v<=.5?'in and out':'wander',0,'The rungler plays the pin board. Half way: pins jump out and back in. Full: they also move to other loops. Needs some cross.'],['level','level',pct,.6,'How loud it is, and how much its pins send.']]
+ .forEach(([n,k,f,r,help],i)=>knob(n,k,40+i*90,f,r,help,{o:()=>S.blip,parent:blip,y:632,mid:'blip'+k}));
+cells(['with the mix','own output'],()=>S.blip.own,i=>S.blip.own=i,[780,644,220,28],{parent:blip,name:'Blippoo output',mid:'blipown',pics:['mix','own2'],help:'With the mix, or on two outputs of its own after the ones the loops use.'});
+text('output',780,626,blip);const mixT=text('mix',780,674,blip),ownT=text('own',890,674,blip);for(const t of [mixT,ownT])t.style.cssText+=';width:110px;text-align:center';shows.push(()=>ownT.textContent=blipAt()?`${blipAt()+1} + ${blipAt()+2}`:'own');
+button('Blippoo on or off',[780,700,46,28],()=>{S.blip.on=!S.blip.on;changed();},{pic:'own3',parent:blip,on:()=>S.blip.on,mid:'blipon',help:'Off: silent, and it lets go of the pins.'});{const t=text('on',780,730,blip);t.style.cssText+=';width:46px;text-align:center';}
 // ---- one row under the loops: sound on / off, how many loops, words on / off
 const go=button('start or stop the sound',[40,560,34,34],()=>toggle(),{pic:'play',mid:'play'});
 text('play',40,596);text('loops',94,596);text('words',916,586);text('midi',826,586);
 const clearLoops=()=>{for(let s=0;s<N;s++)node?.port.postMessage({clear:s});};
 const count=el('div','',panel,[94,560]);count.mid='loops';count.id='count';count.setAttribute('role','group');count.setAttribute('aria-label','number of loops');
 for(let i=1;i<=N;i++){const b=el('button','',count);b.setAttribute('aria-label',Math.max(2,i)+' loops');b.onclick=()=>{S.loops=Math.max(2,i);changed();};shows.push(()=>{b.classList.toggle('on',i<=S.loops);b.setAttribute('aria-pressed',i===S.loops);});}
-button('clear all loops',[282,560,34,34],()=>clearLoops(),{pic:'clear',mid:'clearloops',help:'Empties every loop at once. The settings stay.'});text('clear loops',282,596);
+button('clear all loops',[282,560,34,34],()=>clearLoops(),{pic:'clear',mid:'clearloops',help:'Empties every loop at once. The settings stay.'});text('clear',282,596);
 const more=el('button','',panel,[966,576,34,34]);more.textContent='?';more.setAttribute('aria-label','show or hide the words');more.onclick=()=>showWords(!words());
 function showWords(v){document.body.classList.toggle('words',v);more.classList.toggle('on',v);more.setAttribute('aria-pressed',v);try{localStorage.setItem('rf-words',v?'1':'');}catch{}tips.forEach(f=>f());draw();fit();}
 // ---- the open loop's controls
@@ -297,6 +342,7 @@ function where(){
   if(!ctx)return;const n=outs();
   if(S.outputs===1&&!separate())note=`This output has ${n} channels, so the ${S.loops} loops stay in the stereo mix. Choose your audio card under "sound out".`;
   else note=separate()&&S.outputs===1?`Loops 1 to ${S.loops} are on outputs 1 to ${S.loops}.`:`Running. This output has ${n} channels.`;
+  if(S.blip.on&&S.blip.own)note+=blipAt()?` The Blippoo is on outputs ${blipAt()+1} and ${blipAt()+2}.`:' There is no free pair of outputs for the Blippoo, so it stays on 1 and 2.';
 }
 let lastWhere='';shows.push(()=>{where();if(note!==lastWhere){lastWhere=note;tell(note);}});
 const playing=v=>{go.innerHTML=art(v?'stop':'play');go.setAttribute('aria-pressed',v);};
@@ -333,7 +379,7 @@ let take=[],takeN=0;
 function record(){
   if(!node){tell('Start the sound first.');return;}
   if(takeN){node.port.postMessage({record:0});rec.firstChild.textContent='record';rec.classList.remove('on');}
-  else{take=[];takeN=separate()?S.loops:2;node.port.postMessage({record:takeN});rec.firstChild.textContent='stop';rec.classList.add('on');}
+  else{take=[];takeN=Math.max(separate()?S.loops:2,S.blip.on?blipAt()+2:0);node.port.postMessage({record:takeN});rec.firstChild.textContent='stop';rec.classList.add('on');}
 }
 function save(){                                      // 32-bit float WAV
   const n=takeN,size=take.reduce((a,b)=>a+b.byteLength,0),h=new DataView(new ArrayBuffer(44)),w=(o,t)=>[...t].forEach((c,i)=>h.setUint8(o+i,c.charCodeAt(0)));takeN=0;
@@ -342,6 +388,7 @@ function save(){                                      // 32-bit float WAV
 }
 function look(){
   for(let s=0;s<S.loops;s++)frame(s);
+  if(S.blip.on){drawBlip();if(S.blip.pins>0)drawPins();}
   if(!words())return;
   if(open1>=0){const q=M.meters.subarray(open1*7);info.textContent=`loop ${open1+1}   ${Math.round(q[0])} Hz   ${q[3].toFixed(2)} s${q[4]?' (longest)':''}   comp ${Math.min(0,20*Math.log10(q[2]||1)).toFixed(1)} dB   ${q[1]>0?'filter '+Math.round(q[1])+' Hz':'filter open'}`;}
   lvIn.firstChild.style.width=Math.min(100,M.peakIn*100)+'%';lvOut.forEach((b,c)=>b.style.height=Math.min(100,M.peak[c]*100)+'%');
@@ -349,7 +396,7 @@ function look(){
 // ---- MIDI.  The round button switches mapping on: click a control, move a knob or hit a pad.  The names
 // are the plugin's parameter names, so both can read the same mapping file.
 let MAP=[],mapping=false,picked=null,midiIn=null,lastSeen='',lastValue={};
-const goodId=t=>typeof t==='string'&&(/^(mix|gain|feed|cross|character|loops|patch|outputs|mono|bpm|brush|play|record|clearpins|clearloops)$/.test(t)||/^[LR3-8](on|input|note|octave|delay|ring|reverb|comp|overtone|glide|retune|clear)$/.test(t)||(/^pin[1-8][1-8]$/.test(t)&&t[3]!==t[4])||TUNE.some(q=>t==='tune.'+q[0])||/^(sync|midi)$/.test(t));   // the last two only do something in the plugin
+const goodId=t=>typeof t==='string'&&(/^(mix|gain|feed|cross|character|loops|patch|outputs|mono|bpm|brush|play|record|clearpins|clearloops)$/.test(t)||t==='blipon'||t==='blipown'||BLIP.some(k=>t==='blip'+k)||/^[LR3-8](on|input|note|octave|delay|ring|reverb|comp|overtone|glide|retune|clear)$/.test(t)||(/^pin[1-9][1-9]$/.test(t)&&t[3]!==t[4])||TUNE.some(q=>t==='tune.'+q[0])||/^(sync|midi)$/.test(t));   // the last two only do something in the plugin
 function adoptMap(o){
   if(!o||o.type!=='recursive-feedback-midi'||!Array.isArray(o.map))return null;
   const whole=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b,ids=new Set();
@@ -369,7 +416,8 @@ function target(id){
   if(id==='brush')return ['pick',1,6,()=>brush,v=>brush=v];
   if(id==='mono')return set(S,'mono','switch',0,1);
   if(id.startsWith('tune.')){const t=TUNE.find(q=>'tune.'+q[0]===id);return set(S.tune,t[0],'turn',t[2],t[3]);}
-  if(id.startsWith('pin')){const a=id[3]-1,b=id[4]-1;return ['pin',0,1,()=>matrix()[a][b]?(S.patch===3?S.amount[a][b]:1):0,v=>{own();if(v<.02)S.links[a][b]=0;else{if(!S.links[a][b])S.links[a][b]=brush;S.amount[a][b]=Math.max(.1,v);}}];}
+  if(id.startsWith('pin')){const a=id[3]-1,b=id[4]-1;return ['pin',0,1,()=>{const [k,v]=pinAt(a,b);return k?v:0;},v=>v<.02?setPin(a,b,0):setPin(a,b,pinAt(a,b)[0]||brush,Math.max(.1,v))];}
+  if(id==='blipon')return set(S.blip,'on','switch',0,1);if(id==='blipown')return set(S.blip,'own','pick',0,1);if(id.startsWith('blip'))return set(S.blip,id.slice(4),'turn',0,1);
   const go1={play:()=>toggle(),record:()=>record(),clearpins:clearPins,clearloops:clearLoops}[id];if(go1)return ['press',0,1,null,go1];
   const s=LOOP.indexOf(id[0]),k=id.slice(1),d=S.side[s];if(s<0||!d)return null;
   if(k==='on'||k==='input')return set(d,k,'switch',0,1);

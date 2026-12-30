@@ -15,7 +15,8 @@ inline void *operator new(size_t, void *p) noexcept { return p; }
 alignas(16) static unsigned char g_storage[sizeof(rfp::Engine)];
 static rfp::Engine *g_e = nullptr;
 static constexpr int kShared = 16, kSide = 10, kN = rfp::kMaxLoops, kMeters = 7;
-static float g_params[kShared + kN * kSide + 2 * kN * kN], g_meters[kN * kMeters];
+static constexpr int kBlip = 10 + 4 * kN;
+static float g_params[kShared + kN * kSide + 2 * kN * kN + kBlip], g_meters[kN * kMeters], g_pins[3 + 2 * kN * kN];
 static float g_in[2][w2::kBlock], g_out[rfp::Engine::kMaxOuts][w2::kBlock];
 
 EXPORT(rf_init) void rf_init() { g_e = new (g_storage) rfp::Engine(); }
@@ -37,6 +38,10 @@ EXPORT(rf_apply) void rf_apply() {
   }
   for (int a = 0; a < kN; a++) for (int b = 0; b < kN; b++) e.matrix[(size_t)a][(size_t)b] = (uint8_t)*p++;
   for (int a = 0; a < kN; a++) for (int b = 0; b < kN; b++) e.amount[(size_t)a][(size_t)b] = *p++;
+  auto &q = e.blip;
+  q.on = p[0] > 0.5f; q.rate1 = p[1]; q.rate2 = p[2]; q.chaos = p[3]; q.lock = p[4]; q.body = p[5]; q.pitch = p[6]; q.pins = p[7]; q.level = p[8];
+  p += 10;
+  for (int s = 0; s < kN; s++) { e.fromBlip[(size_t)s] = (uint8_t)p[s]; e.fromBlipAmount[(size_t)s] = p[kN + s]; e.toBlip[(size_t)s] = (uint8_t)p[2 * kN + s]; e.toBlipAmount[(size_t)s] = p[3 * kN + s]; }
 }
 EXPORT(rf_tick) void rf_tick() {
   float *o[rfp::Engine::kMaxOuts]; for (int c = 0; c < rfp::Engine::kMaxOuts; c++) o[c] = g_out[c];
@@ -55,4 +60,11 @@ EXPORT(rf_trace) float *rf_trace(int s) { return (float *)g_e->meters[s & 7].tra
 extern "C" {
 void *memcpy(void *d, const void *s, size_t n) { auto *a = (uint8_t *)d; auto *b = (const uint8_t *)s; while (n--) *a++ = *b++; return d; }
 void *memset(void *d, int c, size_t n) { auto *a = (uint8_t *)d; while (n--) *a++ = (uint8_t)c; return d; }
+}
+// The Blippoo's sixteen bits, its level, and the pins as it has moved them: 64 kinds, 64 strengths.
+EXPORT(rf_pins) float *rf_pins() {
+  float *p = g_pins; const auto &b = g_e->blippoo();
+  *p++ = (float)b.bits1(); *p++ = (float)b.bits2(); *p++ = b.env();
+  for (int a = 0; a < kN; a++) for (int c = 0; c < kN; c++) { p[a * kN + c] = (float)g_e->pinsNow()[(size_t)a][(size_t)c]; p[kN * kN + a * kN + c] = g_e->amountsNow()[(size_t)a][(size_t)c]; }
+  return g_pins;
 }

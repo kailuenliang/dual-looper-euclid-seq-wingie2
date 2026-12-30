@@ -199,8 +199,49 @@ static void loops() {
     printf("8 loops, all connected: %.1f %% of one core\n", 5 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()); }
 }
 
+// ------------------------------------------------------------------ the Blippoo
+static void blippoo() {
+  const int B = rfp::Engine::kBlipOut;
+  { // off, or on with no pins and not moving any: the loops don't notice, and it stays on its own outputs
+    const auto base = play(*many(4, 0.7f, 0.5f, rfp::RING), 8, true);
+    CHECK(rms(base.o[B]) == 0 && rms(base.o[B + 1]) == 0, "off is silent");
+    auto e = many(4, 0.7f, 0.5f, rfp::RING); e->set.blip.on = true; const auto r = play(*e, 8, true);
+    for (int c = 0; c < B; c++) CHECK(r.o[c] == base.o[c], "output %d changed", c);
+    CHECK(rms(r.o[B]) > 0.002 && rms(r.o[B + 1]) > 0.002, "%g", rms(r.o[B])); }
+  { // every corner stays finite and in range, and starts and ends without leaving anything
+    for (int i = 0; i < 256; i++) { auto e = std::make_unique<rfp::Blippoo>(); rfp::BlippooSettings q; q.on = true; float *v[] = {&q.rate1, &q.rate2, &q.chaos, &q.lock, &q.body, &q.pitch, &q.pins, &q.level};
+      for (int b = 0; b < 8; b++) *v[b] = i >> b & 1 ? 1.f : 0.f;
+      rfp::BlippooEar ear; ear.bits = 3; ear.pitch = 9; ear.rate = 9; ear.sound = i & 1 ? 1.f : -1.f; float l, r; bool fine = true;
+      for (int n = 0; n < 44100; n++) { e->run(q, ear, l, r); fine = fine && std::isfinite(l) && std::isfinite(r) && std::fabs(l) <= 1.f && std::fabs(r) <= 1.f; }
+      CHECK(fine, "corner %d", i); } }
+  auto alone = [](rfp::BlippooSettings q, double sec) { rfp::Blippoo b; q.on = true; std::vector<float> v; std::vector<uint32_t> bits; float l, r;
+    for (int n = 0; n < (int)(sec * 44100); n++) { b.run(q, {}, l, r); v.push_back(l + r); const uint32_t x = b.bits1() << 8 | b.bits2(); if (bits.empty() || bits.back() != x) bits.push_back(x); } return std::pair{v, bits}; };
+  { // clicks are short, the Blippoo end is not: share of 5 ms windows that are quiet
+    rfp::BlippooSettings q; auto quiet = [&](float body) { q.body = body; auto v = alone(q, 20).first; float top = 0; for (float x : v) top = std::max(top, std::fabs(x)); int n = 0, all = 0;
+      for (size_t i = 44100; i + 220 < v.size(); i += 220, all++) { float m = 0; for (size_t k = 0; k < 220; k++) m = std::max(m, std::fabs(v[i + k])); n += m < 0.03f * top; } return (double)n / all; };
+    const double a = quiet(0), b = quiet(0.2f), c = quiet(1); printf("quiet between sounds: body 0 %.2f, 0.2 %.2f, 1 %.2f\n", a, b, c); CHECK(a > 0.6 && b > 0.6 && c < 0.6, "%g %g %g", a, b, c); }
+  { // the lock: open = many different patterns; shut = the same few for ever
+    rfp::BlippooSettings q; for (float rate : {0.36f, 0.45f, 0.55f}) { q.rate1 = rate; q.rate2 = rate + 0.021f; auto kinds = [&](float lock) { q.lock = lock; auto b = alone(q, 30).second; std::sort(b.begin(), b.end()); return (int)(std::unique(b.begin(), b.end()) - b.begin()); };
+    const int open = kinds(0), half = kinds(0.7f), shut = kinds(1); printf("patterns: open %d, half %d, locked %d\n", open, half, shut); CHECK(open > 150 && half > 64 && shut <= 64, "%d %d %d", open, half, shut); } }
+  { // its pins: each kind changes loop 2 only, with cross at zero
+    const auto base = play(*many(2, 0.f, 0.5f, rfp::RING), 8, true);
+    for (int k = 1; k < rfp::LINKS; k++) { auto e = many(2, 0.f, 0.5f, rfp::RING); e->set.blip.on = true; e->set.blip.level = 1; e->set.fromBlip[1] = (uint8_t)k; const auto r = play(*e, 8, true);
+      double d1 = 0, d2 = 0; for (size_t i = 0; i < r.o[0].size(); i++) { d1 = std::max(d1, (double)std::fabs(r.o[2][i] - base.o[2][i])); d2 += std::pow(r.o[3][i] - base.o[3][i], 2); }
+      d2 = std::sqrt(d2 / (double)r.o[0].size()); printf("blippoo > 2, kind %d: %.4f\n", k, d2); CHECK(d1 < 0.02, "loop 1 %g", d1); CHECK(d2 > 0.005, "kind %d %g", k, d2); } }
+  { // the loops act on it, every kind
+    auto of = [&](int k) { auto e = many(2, 0.f, 0.5f, rfp::RING); e->set.blip.on = true; e->set.blip.rate1 = 0.45f; e->set.blip.rate2 = 0.5f; e->set.toBlip[0] = (uint8_t)k; return play(*e, 10, true); };
+    const auto base = of(0); for (int k = 1; k < rfp::LINKS; k++) { const auto r = of(k); double d = 0; for (size_t i = 0; i < r.o[B].size(); i++) d += std::pow(r.o[B][i] - base.o[B][i], 2); d = std::sqrt(d / (double)r.o[B].size());
+      printf("1 > blippoo, kind %d: %.4f (level %.4f, was %.4f)\n", k, d, rms(r.o[B]), rms(base.o[B])); CHECK(d > 0.001, "kind %d", k); CHECK(r.o[2] == base.o[2], "loop 1 changed"); if (k == rfp::LEVEL) CHECK(rms(r.o[B]) < 0.8 * rms(base.o[B]), "hush"); } }
+  { // it moves the pins: half way = in and out where they are, full = also elsewhere, never onto itself
+    for (float hand : {0.f, 0.5f, 1.f}) { auto e = many(4, 0.8f, 0.5f, rfp::RING); e->set.blip.on = true; e->set.blip.rate1 = 0.5f; e->set.blip.rate2 = 0.55f; e->set.blip.level = 0; e->set.blip.pins = hand;
+      int in = 0, elsewhere = 0, self = 0, seen = 0; for (int i = 0; i < 400; i++) { play(*e, 0.02, true); for (int a = 0; a < 4; a++) for (int b = 0; b < 4; b++) { const bool on = e->pinsNow()[(size_t)a][(size_t)b] != rfp::OFF && e->amountsNow()[(size_t)a][(size_t)b] > 0.01f; if (!on) continue; seen++; if (a == b) self++; else if (b == (a + 1) % 4) in++; else elsewhere++; } }
+      printf("pins %.1f: in place %d, elsewhere %d of 1600\n", hand, in, elsewhere); CHECK(self == 0, "itself"); CHECK(hand > 0 ? in < 1400 && in > 50 : in == 1600, "%d", in); CHECK(hand == 1.f ? elsewhere > 100 : elsewhere == 0, "%d", elsewhere); } }
+  { auto e = many(8, 1.f, 0.7f, rfp::ALL); e->set.blip.on = true; e->set.blip.body = 1; e->set.blip.pins = 1; e->set.fromBlip.fill(rfp::FEED); e->set.toBlip.fill(rfp::AUTO); const auto t0 = std::chrono::steady_clock::now(); const auto r = play(*e, 20, true);
+    printf("8 loops and the Blippoo, everything on: %.1f %% of one core\n", 5 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()); bool fine = true; for (auto &o : r.o) for (float v : o) fine = fine && std::isfinite(v) && std::fabs(v) <= 1.f; CHECK(fine, "bad samples"); }
+}
+
 int main() {
-  sameAsWingie(); rates(); tempo(); robust(); loops();
+  sameAsWingie(); rates(); tempo(); robust(); loops(); blippoo();
   printf("%d/%d checks passed\n", ok, ok + bad);
   return bad ? 1 : 0;
 }

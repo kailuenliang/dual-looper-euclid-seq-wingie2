@@ -13,6 +13,7 @@
 #include <vector>
 #include "../../../apps/dld/recursive.h"
 #include "Resampler.h"
+#include "Blippoo.h"
 
 namespace rfp {
 
@@ -75,8 +76,12 @@ struct Settings {
   Amounts amount{};
   int outputs = STEREO_MIX;
   Tune tune;
+  // The Blippoo beside the loops.  Its pins use the same kinds; the cross knob is only for loops among themselves.
+  BlippooSettings blip;
+  std::array<uint8_t, kMaxLoops> fromBlip{}, toBlip{};            // kinds: it acts on loop n, loop n acts on it
+  std::array<float, kMaxLoops> fromBlipAmount{}, toBlipAmount{};
   SideSettings side[kMaxLoops];
-  Settings() { for (auto &row : amount) row.fill(1.f); }
+  Settings() { for (auto &row : amount) row.fill(1.f); fromBlipAmount.fill(1.f); toBlipAmount.fill(1.f); }
 };
 
 // What the screen draws: every ring is one pass through the delay, the angle is the time inside it.
@@ -95,7 +100,7 @@ struct Meters {
 
 class Engine {
  public:
-  static constexpr int kMaxOuts = 2 + kMaxLoops;
+  static constexpr int kMaxOuts = 2 + kMaxLoops + 2, kBlipOut = 2 + kMaxLoops;   // main, the loops, the Blippoo
   static constexpr int kCore = w2::kSampleRate, kBlock = w2::kBlock;
   static constexpr int kChunks = rf::Delay16::kMax;                       // 11.9 s a side (the Wingie2 has ~1.5 s)
 
@@ -130,7 +135,8 @@ class Engine {
   }
   int latency() const { return latency_; }
 
-  // Real-time safe.  out[0], out[1] = main output, out[2] .. out[9] = loops 1 to 8 (if prepare() was told so).
+  // Real-time safe.  out[0], out[1] = main output, out[2] .. out[9] = loops 1 to 8, out[10], out[11] = the Blippoo
+  // (if prepare() was told so; the Blippoo is in no other output).
   // The outputs may be the same memory as the inputs.
   void process(const float *inL, const float *inR, float *const *out, int n) {
     if (rate_ == kCore) {
@@ -167,6 +173,9 @@ class Engine {
   void clear(int side) { loop_[side].clear(); }
   void retune(int side) { loop_[side].retune(); }
   int underruns() const { return underruns_; }
+  const Blippoo &blippoo() const { return blip_; }
+  const Matrix &pinsNow() const { return liveKind_; }            // after the Blippoo has moved them
+  const Amounts &amountsNow() const { return liveAmount_; }
 
   Settings set;             // written by the audio thread before process()
   Meters meters[kMaxLoops]; // read by the screen
@@ -199,14 +208,25 @@ class Engine {
     int live = 0; for (int s = 0; s < kMaxLoops; s++) if (tail_n_[s]) live = s + 1;
     shown_ = live;
     placeLoops(loops);
+    const bool blip = set.blip.on || blipTail_ > 0;
+    blipTail_ = set.blip.on ? kTail : blipTail_ > 0 ? blipTail_ - 1 : 0;
+    if (!blip && blipRan_) blip_.reset();
+    blipRan_ = blip;
     const bool cross = steer(loops);
 
     float peak[kMaxLoops] = {};
     for (int i = 0; i + 1 < kBlock; i += 2) {
       mixS_ += (mixT - mixS_) * 0.004f;
       const float dry = w2::clampf(2.f * (1.f - mixS_), 0, 1), wet = w2::clampf(2.f * mixS_, 0, 1);
-      float heard[kMaxLoops];                                  // every loop hears the others as they were one sample ago
-      if (cross) for (int s = 0; s < live; s++) heard[s] = loop_[s].out();
+      float heard[kNodes] = {};                                // every loop hears the others as they were one sample ago
+      if (cross || blip) for (int s = 0; s < live; s++) heard[s] = loop_[s].out();
+      float bl[2] = {0.f, 0.f}, br[2] = {0.f, 0.f};
+      if (blip) {
+        const BlippooEar ear = earOf(loops, heard);
+        for (int k = 0; k < 2; k++) blip_.run(set.blip, ear, bl[k], br[k]);
+        heard[kMaxLoops] = 0.25f * (bl[0] + bl[1] + br[0] + br[1]);
+      }
+      if (outs > kBlipOut + 1) for (int k = 0; k < 2; k++) { out[kBlipOut][i + k] = bl[k]; out[kBlipOut + 1][i + k] = br[k]; }
       float mix[2][2] = {{0.f, 0.f}, {0.f, 0.f}}, in[2][2];
       for (int c = 0; c < 2; c++) for (int k = 0; k < 2; k++) {
         in[c][k] = (c ? inR : inL)[i + k];
@@ -234,7 +254,7 @@ class Engine {
       const float d[2][2] = {{in[0][0], in[0][1]}, {in[right][0], in[right][1]}};
       for (int c = 0; c < 2; c++) for (int k = 0; k < 2; k++) out[c][i + k] = w2::softClip(d[c][k] * dry + mix[c][k] * wet);
     }
-    for (int s = 0; s + 2 < outs; s++) if (s >= live || !tail_n_[s]) for (int i = 0; i < kBlock; i++) out[s + 2][i] = 0.f;
+    for (int s = 0; s < kMaxLoops && s + 2 < outs; s++) if (s >= live || !tail_n_[s]) for (int i = 0; i < kBlock; i++) out[s + 2][i] = 0.f;
     for (int s = 0; s < live; s++) publish(s, peak[s]);
   }
 
@@ -264,8 +284,9 @@ class Engine {
     const float dt = (float)(kBlock / 2) / rf::kRate;
     crossS_ += (set.cross - crossS_) * 0.05f;
     if (set.cross <= 0.f && crossS_ < 1e-4f) crossS_ = 0.f;
-    for (int s = 0; s < loops; s++) {
-      const float e = loop_[s].env();
+    for (int s = 0; s < kNodes; s++) {
+      if (s >= loops && s != kMaxLoops) continue;
+      const float e = s < loops ? loop_[s].env() : blip_.env();
       fat_[s] += (e - fat_[s]) * (dt / set.tune.tire);  // a loop that stays loud tires out
       avg_[s] += (e - avg_[s]) * (dt / 2.5f);
       const float p = e - 0.8f * fat_[s];
@@ -274,18 +295,24 @@ class Engine {
       norm_[s] = 1.f / (e + 0.1f);
       there_[s] = w2::clampf(e / 0.03f, 0.f, 1.f);
     }
-    if (crossS_ == 0.f) { for (auto &g : gains_) g = Gains(); return false; }
+    movePins(loops);
+    bool pinned = false;
+    if (blipRan_) for (int d = 0; d < loops; d++) pinned = pinned || set.fromBlip[(size_t)d] != OFF;
+    if (pinned) pinTail_ = kTail; else if (pinTail_ > 0) pinTail_--;
+    if (crossS_ == 0.f && pinTail_ == 0) { for (auto &g : gains_) g = Gains(); return false; }
     const float c = w2::clampf(set.character, 0.f, 1.f);
     for (int d = 0; d < kMaxLoops; d++) {
       Gains &g = gains_[d];
       float gain = 1.f, semis = 0.f, time = 0.f;
       int into = 0;                                     // many sources share, so all-to-all doesn't smother
-      for (int f = 0; f < loops; f++) into += d < loops && f != d && set.matrix[(size_t)f][(size_t)d] != OFF;
+      for (int f = 0; f < loops; f++) into += d < loops && f != d && set.matrix[(size_t)f][(size_t)d] != OFF;   // as pushed in by hand, so a moving pin doesn't turn the others up and down
       const float share = crossS_ / std::sqrt((float)(into ? into : 1));
-      for (int f = 0; f < kMaxLoops; f++) {
-        const float x = share * set.amount[(size_t)f][(size_t)d];
+      for (int f = 0; f < kNodes; f++) {
+        const bool box = f == kMaxLoops;
+        const float x = box ? set.fromBlipAmount[(size_t)d] : share * liveAmount_[(size_t)f][(size_t)d];
         float tone = 0.f, fm = 0.f, feed = 0.f, level = 0.f, pitch = 0.f, bend = 0.f;
-        const int link = f == d || f >= loops || d >= loops ? (int)OFF : (int)set.matrix[(size_t)f][(size_t)d];
+        int link = d >= loops ? (int)OFF : box ? (blipRan_ ? (int)set.fromBlip[(size_t)d] : (int)OFF) : f == d || f >= loops ? (int)OFF : (int)liveKind_[(size_t)f][(size_t)d];
+        if (box && link == AUTO) link = FEED;           // an instrument first of all sounds
         switch (link) {
           case AUTO:
             level = w2::clampf(1.2f - 1.6f * c, 0.f, 1.f); pitch = 1.f - c;
@@ -306,7 +333,7 @@ class Engine {
         const float k = 0.05f;                          // connections fade in and out, no clicks
         g.tone[f] += (x * tone * there_[f] - g.tone[f]) * k;
         g.fm[f] += (set.tune.fm * x * fm - g.fm[f]) * k;
-        g.feed[f] += (set.tune.feed * x * feed - g.feed[f]) * k;
+        g.feed[f] += ((box ? 1.f : set.tune.feed) * x * feed - g.feed[f]) * k;
       }
       g.gainT = gain < 0.05f ? 0.05f : gain;
       g.pitch += (w2::clampf(semis, -12.f, 12.f) - g.pitch) * (dt / 0.15f);
@@ -319,8 +346,8 @@ class Engine {
   rf::Cross listen(int d, const float *heard) {
     Gains &g = gains_[d];
     float tone = 0.f, blend = 0.f, fm = 0.f, feed = 0.f;
-    for (int f = 0; f < kMaxLoops; f++) {
-      if (f >= shown_ || (g.tone[f] < 1e-5f && g.fm[f] < 1e-5f && g.feed[f] < 1e-5f)) continue;
+    for (int f = 0; f < kNodes; f++) {
+      if ((f >= shown_ && f != kMaxLoops) || (g.tone[f] < 1e-5f && g.fm[f] < 1e-5f && g.feed[f] < 1e-5f)) continue;
       const float v = w2::clampf(heard[f] * norm_[f], -1.5f, 1.5f);
       tone += g.tone[f] * v; blend += g.tone[f]; fm += g.fm[f] * v; feed += g.feed[f] * heard[f];
     }
@@ -331,6 +358,44 @@ class Engine {
     c.pitch = g.ratio * w2::clampf(1.f + fm, 0.f, 4.f);
     c.gain = g.gain; c.time = 1.f + g.time; c.feed = feed;
     return c;
+  }
+
+  // The Blippoo's hand on the pin board.  Half way up its bits pull pins out and push them back in; from
+  // there on its steps also carry them over to other loops.
+  void movePins(int loops) {
+    liveKind_ = set.matrix; liveAmount_ = set.amount;
+    const float hand = blipRan_ && set.blip.on ? w2::clampf(set.blip.pins, 0.f, 1.f) : 0.f;
+    if (hand <= 0.f) return;
+    const uint32_t bits = blip_.bits1() | blip_.bits2() << 8;
+    const float gate = w2::clampf(2.f * hand, 0.f, 1.f), carry = w2::clampf(2.f * hand - 1.f, 0.f, 1.f);
+    for (auto &row : liveKind_) row.fill(OFF);
+    int n = 0;
+    for (int a = 0; a < loops; a++) for (int b = 0; b < loops; b++) {
+      const int kind = set.matrix[(size_t)a][(size_t)b];
+      if (kind == OFF || a == b) continue;
+      const int step = (int)((float)((bits >> (n * 3 % 14)) & 7u) * carry * (float)(loops - 1) / 7.f + 0.5f);
+      const int from0 = b > a ? b - 1 : b, to0 = (from0 + step) % (loops - 1), to = to0 >= a ? to0 + 1 : to0;   // round the row, never onto itself
+      const float x = set.amount[(size_t)a][(size_t)b] * ((bits >> (n * 5 % 16) & 1u) ? 1.f : 1.f - gate);
+      auto &k = liveKind_[(size_t)a][(size_t)to]; auto &v = liveAmount_[(size_t)a][(size_t)to];
+      if (k == OFF || x > v) { k = (uint8_t)kind; v = x; }
+      n++;
+    }
+  }
+  // What the Blippoo hears of the loops.
+  BlippooEar earOf(int loops, const float *heard) const {
+    BlippooEar e;
+    for (int f = 0; f < loops; f++) {
+      const float x = set.toBlipAmount[(size_t)f];
+      switch (set.toBlip[(size_t)f]) {
+        case AUTO: case TONE: e.bits += 2.5f * x * there_[f] * w2::clampf(heard[f] * norm_[f], -1.5f, 1.5f); break;   // its sound writes the bits
+        case PITCH: e.pitch += 3.f * x * swell_[f]; break;
+        case TIME: e.rate += 3.f * x * swell_[f]; break;
+        case LEVEL: e.hush *= 1.f - x * w2::clampf(6.f * loop_[f].env() - 0.1f, 0.f, 1.f); break;                     // it falls quiet when the loop gets loud
+        case FEED: e.sound += x * heard[f]; break;
+        default: break;
+      }
+    }
+    return e;
   }
 
   static float clean(float x) { return std::isfinite(x) ? w2::clampf(x, -8.f, 8.f) : 0.f; }
@@ -373,9 +438,12 @@ class Engine {
   static constexpr int kTail = (int)(0.4f * kCore / kBlock);   // blocks a leaving loop keeps running
   int tail_n_[kMaxLoops] = {kTail, kTail}, shown_ = 2, outs_ = 2;
   // cross modulation
-  struct Gains { float tone[kMaxLoops] = {}, fm[kMaxLoops] = {}, feed[kMaxLoops] = {}, gain = 1.f, gainT = 1.f, pitch = 0.f, ratio = 1.f, time = 0.f; };
+  static constexpr int kNodes = kMaxLoops + 1;                 // the loops and the Blippoo
+  Blippoo blip_; int blipTail_ = 0, pinTail_ = 0; bool blipRan_ = false;
+  Matrix liveKind_{}; Amounts liveAmount_{};
+  struct Gains { float tone[kNodes] = {}, fm[kNodes] = {}, feed[kNodes] = {}, gain = 1.f, gainT = 1.f, pitch = 0.f, ratio = 1.f, time = 0.f; };
   Gains gains_[kMaxLoops];
-  float crossS_ = 0.f, fat_[kMaxLoops] = {}, avg_[kMaxLoops] = {}, push_[kMaxLoops] = {}, swell_[kMaxLoops] = {}, norm_[kMaxLoops] = {}, there_[kMaxLoops] = {};
+  float crossS_ = 0.f, fat_[kNodes] = {}, avg_[kNodes] = {}, push_[kNodes] = {}, swell_[kNodes] = {}, norm_[kNodes] = {}, there_[kNodes] = {};
   float pan_[kMaxLoops][2] = {}, panS_[kMaxLoops][2] = {}; bool placed_ = false;
   int rate_ = kCore, latency_ = kBlock, fill_ = 0, underruns_ = 0;
   std::array<std::array<float, kBlock>, 2> in_{};

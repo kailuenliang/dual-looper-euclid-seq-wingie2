@@ -127,7 +127,7 @@ void Processor::prepareToPlay(double sampleRate, int maxBlock) {
   for (int b = 1; b < getBusCount(false); b++) extra += getBus(false, b)->isEnabled();
   extraOutputs = extra;
   engine_.prepare(juce::jmax(8000, juce::roundToInt(sampleRate)), extra > 0);
-  direct_.setSize(rfp::kMaxLoops, juce::jmax(64, maxBlock));
+  direct_.setSize(rfp::Engine::kMaxOuts - 2, juce::jmax(64, maxBlock));
   setLatencySamples(engine_.latency());
   bypass_.setSize(2, engine_.latency(), false, true, false);
   bypass_.clear(); bypassAt_ = 0;
@@ -181,7 +181,7 @@ void Processor::run(juce::AudioBuffer<float> &buf, int from, int to) {
     const int n = juce::jmin(to - from, direct_.getNumSamples());
     float *l = buf.getWritePointer(0) + from, *r = buf.getWritePointer(1) + from;
     float *out[rfp::Engine::kMaxOuts] = {l, r};
-    for (int s = 0; s < rfp::kMaxLoops; s++) out[2 + s] = direct_.getWritePointer(s);
+    for (int s = 0; s < direct_.getNumChannels(); s++) out[2 + s] = direct_.getWritePointer(s);
     engine_.process(l, r, out, n);
     const int mode = engine_.set.outputs;
     for (int b = 1; b < getBusCount(false); b++) {
