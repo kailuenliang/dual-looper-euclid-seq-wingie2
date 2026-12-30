@@ -7,7 +7,7 @@ sound and the same screen as the browser version: 2 to 8 feedback loops, the pin
 
 You need a Mac with macOS 11 or later (Apple Silicon or Intel). The plugin is made for Ableton Live 11 or 12.
 
-What every control does is in the [manual](https://claude.ai/artifact/9TvsoY2xR3yF8UT1dMXM8C). This page covers installing,
+What every control does is in the [manual (PDF)](https://github.com/kailuenliang/dual-looper-euclid-seq-wingie2/blob/main/docs/Recursive-Feedback-manual.pdf). This page covers installing,
 the outputs, and what only the app or the plugin has. Press **?** to see the words; rest the mouse on a control
 for a hint.
 
