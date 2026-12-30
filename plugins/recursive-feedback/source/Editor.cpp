@@ -1,672 +1,623 @@
 #include "Editor.h"
-#include <BinaryData.h>
 
 using namespace juce;
+using look::line; using look::ground;
 
-const Colour Style::ink{0xff191a1c}, Style::paper{0xfff3f2ee}, Style::ochre{0xff9c6a12}, Style::red{0xffc4242b},
-    Style::green{0xff0b6e4f}, Style::grey{0xff55585d};
+static const char *const kNotes[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static StringArray notes() { return StringArray(kNotes, 12); }
+static StringArray kinds() { return {"auto", "tone", "pitch", "level", "time", "feed"}; }
+static String pct(double v) { return String(roundToInt(v * 100)) + " %"; }
+static String who(int i, bool start = false) { return i == kBox ? (start ? "The Blippoo" : "the Blippoo") : (start ? "Loop " : "loop ") + String(i + 1); }
 
-Colour Style::side(int s) {
-  static const Colour c[] = {red, green, Colour(0xff1f4f93), Colour(0xffd2601a), Colour(0xff6b3c86), Colour(0xff0f7f92), Colour(0xffb23a6d), Colour(0xff5d5a1e)};
-  return c[s & 7];
+// ------------------------------------------------------------------ look
+Font look::font(float points) {
+  static const String name = Font::findAllTypefaceNames().contains("Courier New") ? "Courier New" : Font::getDefaultMonospacedFontName();
+  return Font(FontOptions(name, points, Font::bold)).withPointHeight(points);
 }
-
-// ------------------------------------------------------------------ style
-Style::Style() {
-  title_ = Typeface::createSystemTypefaceFor(BinaryData::UrbanistExtraLight_ttf, BinaryData::UrbanistExtraLight_ttfSize);
-  text_ = Typeface::createSystemTypefaceFor(BinaryData::InterTight500_ttf, BinaryData::InterTight500_ttfSize);
-  bold_ = Typeface::createSystemTypefaceFor(BinaryData::InterTight700_ttf, BinaryData::InterTight700_ttfSize);
-  setColour(Slider::textBoxTextColourId, ink);
-  setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-  setColour(Slider::textBoxHighlightColourId, ochre.withAlpha(0.35f));
-  setColour(Label::textColourId, ink);
-  setColour(Label::textWhenEditingColourId, ink);
-  setColour(TextEditor::textColourId, ink);
-  setColour(TextEditor::highlightedTextColourId, ink);
-  setColour(TextEditor::backgroundColourId, paper);
-  setColour(CaretComponent::caretColourId, ink);
-}
-Font Style::title(float h) const { return Font(FontOptions(title_).withHeight(h)); }
-Font Style::text(float h) const { return Font(FontOptions(text_).withHeight(h)); }
-Font Style::bold(float h) const { return Font(FontOptions(bold_).withHeight(h)); }
-
-void Style::drawLinearSlider(Graphics &g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle, Slider &s) {
-  if (s.isBar()) { g.setColour(ink); g.fillRect(x, y + h - 1, w, 1); return; }
-  const bool vertical = s.isVertical(), hot = s.isMouseOverOrDragging();
-  auto r = Rectangle<int>(x, y, w, h).toFloat();
-  g.setColour(ink);
-  const auto c = r.getCentre();
-  Rectangle<float> thumb;
-  if (vertical) {
-    g.fillRect(c.x - 0.5f, (float)y, 1.f, (float)h);
-    g.fillRect(c.x - 1.5f, pos, 3.f, (float)(y + h) - pos);
-    thumb = Rectangle<float>(16.f, 16.f).withCentre({c.x, pos});
-  } else {
-    g.fillRect((float)x, c.y - 0.5f, (float)w, 1.f);
-    g.fillRect((float)x, c.y - 1.5f, pos - (float)x, 3.f);
-    thumb = Rectangle<float>(16.f, 16.f).withCentre({pos, c.y});
-  }
-  // squares inside squares
-  g.setColour(paper); g.fillRect(thumb);
-  g.setColour(ink); g.drawRect(thumb, 1.f); g.drawRect(thumb.reduced(3.f), 1.f);
-  g.setColour(hot ? s.findColour(Slider::thumbColourId) : ink); g.fillRect(thumb.reduced(5.5f));
-}
-Label *Style::createSliderTextBox(Slider &s) {
-  auto *l = LookAndFeel_V4::createSliderTextBox(s);
-  l->setJustificationType(s.isVertical() ? Justification::centred : Justification::centredRight);
-  l->setBorderSize({0, 0, 0, 0});
-  l->setMinimumHorizontalScale(0.8f);
-  return l;
-}
-void Style::drawButtonBackground(Graphics &g, Button &b, const Colour &, bool over, bool down) {
-  auto r = b.getLocalBounds().toFloat().reduced(0.5f);
-  const bool on = b.getToggleState() || down;
-  // the matrix's kinds have colours of their own; everything else is black when on
-  const Colour lit = b.getRadioGroupId() == 77 ? b.findColour(TextButton::buttonOnColourId) : ink;
-  g.setColour(on ? lit : paper.withAlpha(over ? 1.f : 0.55f)); g.fillRect(r);
-  g.setColour(ink); g.drawRect(r, 1.f);
-}
-void Style::drawButtonText(Graphics &g, TextButton &b, bool, bool down) {
-  g.setColour(b.getToggleState() || down ? paper : ink);
-  g.setFont(bold(12.f));
-  g.drawText(b.getButtonText(), b.getLocalBounds().reduced(b.getWidth() > 60 ? 8 : 0, 0), b.getWidth() > 60 ? Justification::centredLeft : Justification::centred);
-}
-static TextLayout tip(const Style &st, const String &t) {
-  AttributedString a; a.append(t, st.text(13.f), Style::paper); a.setLineSpacing(2.f);
-  TextLayout l; l.createLayout(a, 300.f); return l;
-}
-Rectangle<int> Style::getTooltipBounds(const String &t, Point<int> at, Rectangle<int> area) {
-  const auto l = tip(*this, t);
-  const int w = (int)std::ceil(l.getWidth()) + 20, h = (int)std::ceil(l.getHeight()) + 16;
-  return Rectangle<int>(at.x + 12, at.y + 16, w, h).constrainedWithin(area);
-}
-void Style::drawTooltip(Graphics &g, const String &t, int w, int h) {
-  g.fillAll(ink);
-  tip(*this, t).draw(g, Rectangle<int>(0, 0, w, h).reduced(10, 8).toFloat());
-}
-
-// ------------------------------------------------------------------ cells
-Cells::Cells(RangedAudioParameter &p, Style &st, StringArray labels, Colour on)
-    : param_(p), style_(st), labels_(std::move(labels)), on_(on),
-      attach_(p, [this](float v) { value_ = roundToInt(v); refresh(); }) {
-  setTitle(p.getName(100));
-  attach_.sendInitialUpdate();
-}
-void Cells::refresh() {
-  const int now = shown ? shown() : value_;
-  if (now != lit_) lit_ = now;
-  repaint();
-}
-Rectangle<float> Cells::cell(int i) const {
-  const float n = (float)labels_.size() - 1.f + firstWidth, u = ((float)getWidth() - 1.f) / n;
-  const float x = i == 0 ? 0.f : (firstWidth + (float)(i - 1)) * u;
-  return {x + 0.5f, 0.5f, i == 0 ? firstWidth * u : u, (float)getHeight() - 1.f};
-}
-void Cells::paint(Graphics &g) {
-  g.setFont(style_.bold(11.f));
-  for (int i = 0; i < labels_.size(); i++) {
-    const auto r = cell(i);
-    const bool black = piano && labels_[i].containsChar('#'), lit = i == lit_;
-    g.setColour(lit ? on_ : black ? Style::ink : Style::paper.withAlpha(0.55f)); g.fillRect(r);
-    g.setColour(Style::ink); g.drawRect(r.withWidth(r.getWidth() + 1.f).getIntersection(getLocalBounds().toFloat()), 1.f);
-    g.setColour(lit || black ? Style::paper : Style::ink);
-    g.drawText(labels_[i], r, Justification::centred, false);
-  }
-}
-void Cells::pick(Point<float> at) {
-  for (int i = 0; i < labels_.size(); i++) if (cell(i).withY(0.f).withHeight((float)getHeight()).contains(at.withY(1.f))) {
-    if (picked) picked();
-    if (i != value_) attach_.setValueAsPartOfGesture((float)i);
-    refresh();
+void look::art(Graphics &g, const String &name, Rectangle<float> box, Colour c) {
+  struct Art { const char *name, *lines, *full; };
+  static const Art arts[] = {
+    {"play", "", "M4 2 L14 8 L4 14Z"}, {"stop", "", "M3 3H13V13H3Z"}, {"auto", "", "M3 3H13V13H3Z"},
+    {"tone", "M1 8C3 1 6 1 8 8C10 15 13 15 15 8", ""}, {"pitch", "M1 12 L5 4 L9 12 L13 4 L15 8", ""}, {"level", "M2 3V13H14Z", ""}, {"time", "M2 3V13M5 3V13M9 3V13M14 3V13", ""}, {"feed", "M1 8H14M9 3 L14 8 L9 13", ""},
+    {"ring", "M3 3H13V13H3ZM11 1 L13 3 L11 5", ""}, {"pairs", "M1 5H5V11H1ZM11 5H15V11H11ZM5 8H11", ""}, {"all", "M2 2H14V14H2ZM2 2 L14 14M14 2 L2 14", ""}, {"own", "M2 14 L4 9 L11 2 L14 5 L7 12Z", ""},
+    {"fade", "M1 4C8 4 8 12 15 12M1 12C8 12 8 4 15 4", ""}, {"mix", "M2 4 L8 8 L2 12M2 8H14", ""}, {"each", "M2 3H14M2 8H14M2 13H14", "M12 1 L15 3 L12 5ZM12 6 L15 8 L12 10ZM12 11 L15 13 L12 15Z"},
+    {"each2", "M2 3H14M2 6H14M2 10H14M2 13H14", ""}, {"out", "M9 3H3V13H9M6 8H15M11 4 L15 8 L11 12", ""}, {"power", "M5 4A5.5 5.5 0 1 0 11 4M8 1V8", ""},
+    {"loop", "M3 5H13V13H3V5L6 2M3 5 L6 8", ""}, {"input", "M1 8H9M5 4 L9 8 L5 12M13 2V14", ""}, {"retune", "M8 1 L15 8 L8 15 L1 8Z", ""}, {"clear", "M3 3 L13 13M13 3 L3 13", ""},
+    {"midi", "M1 8A7 7 0 1 1 15 8A7 7 0 1 1 1 8Z", "M3 7H5.4V9.4H3ZM10.6 7H13V9.4H10.6ZM6.8 3H9.2V5.4H6.8Z"}};
+  const auto t = AffineTransform::scale(box.getWidth() / 16.f).translated(box.getX(), box.getY());
+  g.setColour(c);
+  for (auto &a : arts) if (name == a.name) {
+    if (*a.lines) g.strokePath(Drawable::parseSVGPath(a.lines), PathStrokeType(1.3f), t);
+    if (*a.full) g.fillPath(Drawable::parseSVGPath(a.full), t);
     return;
   }
 }
-void Cells::mouseDown(const MouseEvent &e) { attach_.beginGesture(); pick(e.position); }
-void Cells::mouseDrag(const MouseEvent &e) { pick(e.position); }
-void Cells::mouseUp(const MouseEvent &) { attach_.endGesture(); }
-
-Momentary::Momentary(RangedAudioParameter &p, const String &t) : TextButton(t), attach_(p, [](float) {}) {}
-void Momentary::buttonStateChanged() {
-  TextButton::buttonStateChanged();
-  if (isDown() == was_) return;
-  was_ = isDown();
-  if (was_) { attach_.beginGesture(); attach_.setValueAsPartOfGesture(1.f); }
-  else { attach_.setValueAsPartOfGesture(0.f); attach_.endGesture(); }
+void look::pin(Graphics &g, int kind, Point<float> c, float size, Colour head, Colour cut) {
+  g.setColour(head); const float r = size * 7.3f / 16.f; g.fillEllipse(Rectangle<float>(2 * r, 2 * r).withCentre(c));
+  if (kind > rfp::AUTO) art(g, kinds()[kind - 1], Rectangle<float>(size * .575f, size * .575f).withCentre(c), cut);
 }
-
-// ------------------------------------------------------------------ the record
-Disc::Disc(Processor &p, Style &st, int side) : p_(p), style_(st), side_(side) { setBufferedToImage(false); }
-void Disc::step() {
-  const auto &m = p_.meters(side_);
-  const auto &t = m.trace;
-  const float now = t.level[(size_t)((t.pass.load() % rfp::Trace::kRings) * rfp::Trace::kBins) + (size_t)t.bin.load()].load();
-  if (now > 0.0005f) awake_ = 600;                      // silent for 20 s: stand still, no more drawing
-  else if (awake_ > 0) awake_--;
-  if (awake_ == 0 && p_.shownNote(side_) == note_) return;
-  note_ = p_.shownNote(side_);
-  light_ += 0.004f + 0.05f * jmin(1.f, now);            // the louder the loop, the faster the foil turns
-  if (light_ > 1000.f * MathConstants<float>::twoPi) light_ -= 1000.f * MathConstants<float>::twoPi;
-  flash_ *= 0.8f;
-  if (const int r = m.retunes.load(); r != retunes_) { retunes_ = r; flash_ = 1.f; }
-  repaint();
+static void ring(Graphics &g, Point<float> c, float d, bool dashed = false) {
+  Path p; p.addEllipse(Rectangle<float>(d, d).withCentre(c));
+  if (dashed) { const float dash[] = {3.f, 2.6f}; PathStrokeType(1.2f).createDashedStroke(p, Path(p), dash, 2); g.fillPath(p); }
+  else g.strokePath(p, PathStrokeType(1.2f));
 }
-void Disc::paint(Graphics &g) {
-  constexpr int shades = 12;
-  const auto &m = p_.meters(side_);
-  const auto &t = m.trace;
-  const auto box = getLocalBounds().toFloat();
-  const auto c = box.getCentre();
-  const float size = box.getWidth(), k0 = size / 290.f, half = jmax(19.f, 29.f * k0);   // half the label
-  const int rings = size > 240.f ? 13 : size > 170.f ? 10 : 8, merge = size > 170.f ? 1 : 2, bins = rfp::Trace::kBins / merge;
-  const float edge = size > 170.f ? 6.f : 4.f, inner = half * 1.42f + 5.f, outer = size * 0.5f - 2.f * edge - 1.f, dr = (outer - inner) / (float)rings;
-  const float bar = jmax(0.62f, k0);
+static void dashedLine(Graphics &g, float x0, float y0, float x1, float y1) { const float dash[] = {3.f, 3.f}; g.drawDashedLine({x0, y0, x1, y1}, dash, 2, 1.f); }
 
-  // the sleeve: squares inside squares, drawn as a line receding into the corner
-  if (chosen) { g.setColour(Style::side(side_)); for (int i = 0; i < 2; i++) g.drawRect(box.reduced(1.f + edge * (float)i), edge - 1.f); }
-  g.setColour(Style::ink);
-  Rectangle<float> last;
-  for (int i = 0; i < 3; i++) {
-    const float in = 0.5f + edge * (float)i;
-    const auto q = box.reduced(in);
-    g.drawRect(q, 1.f);
-    if (i) for (auto pr : {std::pair{last.getTopLeft(), q.getTopLeft()}, std::pair{last.getTopRight(), q.getTopRight()},
-                           std::pair{last.getBottomLeft(), q.getBottomLeft()}, std::pair{last.getBottomRight(), q.getBottomRight()}})
-      g.drawLine({pr.first, pr.second}, 1.f);
-    last = q;
+Style::Style() {
+  setColour(PopupMenu::backgroundColourId, ground); setColour(PopupMenu::textColourId, line); setColour(PopupMenu::headerTextColourId, line);
+  setColour(PopupMenu::highlightedBackgroundColourId, line); setColour(PopupMenu::highlightedTextColourId, ground);
+}
+static TextLayout tip(const String &t) { AttributedString a; a.append(t, look::font(11.5f), ground); a.setLineSpacing(2.f); TextLayout l; l.createLayout(a, 320.f); return l; }
+Rectangle<int> Style::getTooltipBounds(const String &t, Point<int> at, Rectangle<int> area) {
+  const auto l = tip(t);
+  return Rectangle<int>(at.x + 12, at.y + 16, (int)std::ceil(l.getWidth()) + 20, (int)std::ceil(l.getHeight()) + 16).constrainedWithin(area);
+}
+void Style::drawTooltip(Graphics &g, const String &t, int w, int h) { g.fillAll(line); tip(t).draw(g, Rectangle<int>(0, 0, w, h).reduced(10, 8).toFloat()); }
+
+static bool worded(const Component *c) { for (; c; c = c->getParentComponent()) if (auto *p = dynamic_cast<const Panel *>(c)) return p->p.words; return false; }
+
+void Word::paint(Graphics &g) { g.setColour(line); g.setFont(look::font(points_)); g.drawMultiLineText(now_, 0, roundToInt(points_), getWidth(), where_, 3.f); }
+
+// ------------------------------------------------------------------ buttons and cells
+void Push::step() {
+  const bool on = on_ && on_(); const String now = (picture ? picture() : String()) + "/" + (label ? label() : String());
+  if (on != lit_ || now != was_) { lit_ = on; was_ = now; repaint(); }
+}
+void Push::paintButton(Graphics &g, bool over, bool down) {
+  const auto r = getLocalBounds().toFloat().reduced(0.6f); const bool on = lit_ || down;
+  if (on) { g.setColour(line); g.fillRect(r); } else if (over) { g.setColour(line.withAlpha(.2f)); g.fillRect(r); }
+  g.setColour(line); g.drawRect(r, 1.2f);
+  const String pic = picture ? picture() : picture_;
+  if (pic.isNotEmpty()) { look::art(g, pic, Rectangle<float>(16, 16).withCentre(r.getCentre()), on ? ground : line); return; }
+  if (!always && !worded(this)) return;
+  g.setColour(on ? ground : line); g.setFont(look::font(getHeight() < 22 ? 11.f : 12.f)); g.drawText(label ? label() : getName(), getLocalBounds().reduced(4, 0), Justification::centred, true);
+}
+Rectangle<float> Cells::cell(int i) const {
+  const int n = names_.size(); const float w = (float)getWidth(), first = firstWidth > 0 ? firstWidth : w / (float)n, rest = (w - first) / (float)jmax(1, n - 1);
+  return {i ? first + rest * (float)(i - 1) : 0.f, 0.f, i ? rest : first, (float)getHeight()};
+}
+int Cells::at(Point<float> q) const { for (int i = 0; i < names_.size(); i++) if (cell(i).contains(q)) return i; return -1; }
+void Cells::paint(Graphics &g) {
+  const bool words = worded(this);
+  for (int i = 0; i < names_.size(); i++) {
+    const auto r = cell(i); const bool on = i == now_, dark = piano && names_[i].containsChar('#');
+    if (on || dark || i == over_) { g.setColour(line.withAlpha(on ? 1.f : .22f)); g.fillRect(r); }
+    if (i) { g.setColour(line); g.fillRect(r.getX() - .6f, 0.f, 1.2f, r.getHeight()); }
+    if (pins) look::pin(g, i + 1, r.getCentre(), 18.f, on ? ground : line, on ? line : ground);
+    else if (pictures_.size()) look::art(g, pictures_[i], Rectangle<float>(14, 14).withCentre(r.getCentre()), on ? ground : line);
+    else if (words) { g.setColour(on ? ground : line); g.setFont(look::font()); g.drawText(names_[i], r, Justification::centred, false); }
   }
+  g.setColour(line); g.drawRect(getLocalBounds().toFloat(), 1.2f);
+}
+void Cells::mouseDown(const MouseEvent &e) { if (const int i = at(e.position); i >= 0) { set_(i); step(); } }
 
-  // the foil: short lines, each ring leaning its own way, catching the light in turn
-  Path quiet[shades], loud[shades];
-  const uint32_t pass = t.pass.load(); const int at = t.bin.load() / merge;
-  for (int i = 0; i < rings; i++) {
-    const uint32_t ringIndex = (pass - (uint32_t)i) % rfp::Trace::kRings;
-    const float r0 = inner + (float)i * dr, lean = ((pass - (uint32_t)i) & 1u) ? 0.62f : -0.62f;
-    const int fold = 2 + (int)((pass - (uint32_t)i) % 3u);
-    for (int b = 0; b < bins; b++) {
-      const bool future = i == 0 && b > at;
-      float lv = 0.f;
-      if (!future) for (int q = 0; q < merge; q++) lv = jmax(lv, t.level[ringIndex * (uint32_t)rfp::Trace::kBins + (uint32_t)(b * merge + q)].load(std::memory_order_relaxed));
-      const float a = MathConstants<float>::twoPi * ((float)b + 0.5f) / (float)bins - MathConstants<float>::halfPi;
-      const float amp = std::sqrt(jlimit(0.f, 1.f, lv * 0.8f));
-      const float shine = 0.5f + 0.5f * std::cos((float)fold * a + lean * 4.f + light_ * (lean > 0 ? 1.f : -1.f));
-      const float len = dr * (0.7f + 0.3f * amp);
-      const float a1 = a + lean * len / (r0 + len);
-      const Point<float> p0{c.x + r0 * std::cos(a), c.y + r0 * std::sin(a)},
-                         p1{c.x + (r0 + len) * std::cos(a1), c.y + (r0 + len) * std::sin(a1)};
-      // drawn as thin filled bars: much cheaper than stroking a thousand lines
-      const bool strong = amp > 0.12f;
-      auto w = p1 - p0; w = Point<float>(-w.y, w.x) * (bar * (strong ? 1.15f : 0.6f) / jmax(0.01f, w.getDistanceFromOrigin()));
-      (strong ? loud : quiet)[jlimit(0, shades - 1, (int)(shine * shades))].addQuadrilateral(
-          p0.x - w.x, p0.y - w.y, p1.x - w.x, p1.y - w.y, p1.x + w.x, p1.y + w.y, p0.x + w.x, p0.y + w.y);
-    }
-  }
-  for (int k = 0; k < shades; k++) {
-    const float s = (float)k / (shades - 1);
-    if (!quiet[k].isEmpty()) { g.setColour(Colour::greyLevel(0.52f + 0.42f * s)); g.fillPath(quiet[k]); }
-    if (!loud[k].isEmpty()) { g.setColour(Colour::greyLevel(0.08f + 0.9f * s * s)); g.fillPath(loud[k]); }
-  }
-
-  // the label
-  const float rim = jmax(3.f, 4.f * k0);
-  auto label = Rectangle<float>(half * 2.f, half * 2.f).withCentre(c);
-  g.setColour(Style::side(side_).interpolatedWith(Style::paper, flash_ * 0.7f)); g.fillRect(label.expanded(rim));
-  g.setColour(Style::ink); g.drawRect(label.expanded(rim), 1.f);
-  g.setColour(Style::paper); g.fillRect(label.reduced(1.f));
-  g.setColour(Style::ink); g.drawRect(label.reduced(1.f), 1.f);
-  static const char *names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-  const String note = String(names[p_.shownNote(side_)]) + String(4 + p_.shownOctave(side_));
-  g.setFont(style_.title(half * 0.93f));
-  g.drawText(note, label.withTrimmedBottom(half * 0.76f).translated(0.f, half * 0.1f), Justification::centred, false);
-  g.setFont(style_.bold(jmax(8.f, half * 0.33f)));
-  g.drawText(String(roundToInt(m.hz.load())) + " Hz", label.withTrimmedTop(half * 1.24f).expanded(4.f, 0.f), Justification::centred, false);
-  g.setFont(style_.bold(12.f));
-  g.setColour(Style::ink);
-  g.drawText(String(side_ + 1), box.reduced(2.f * edge + 5.f).removeFromTop(14.f), Justification::centredLeft, false);
-}
-
-// ------------------------------------------------------------------ matrix
-static const char *kindName(int k) { static const char *n[] = {"", "auto", "tone", "pitch", "level", "time", "feed"}; return n[k % rfp::LINKS]; }
-static Colour kindColour(int k) {   // chosen to stay readable with paper-coloured text
-  static const Colour c[] = {Colours::transparentBlack, Style::ink, Style::red, Style::ochre, Style::green, Colour(0xff1f4f93), Colour(0xff6b3c86)};
-  return c[k % rfp::LINKS];
-}
-MatrixView::MatrixView(Processor &p, Style &st) : p_(p), style_(st) { step(); }
-void MatrixView::step() {
-  const auto m = p_.matrix(); const int n = p_.loops();
-  if (m != shown_ || n != loops_) { shown_ = m; loops_ = n; repaint(); }
-}
-Rectangle<float> MatrixView::cell(int f, int t) const {
-  const float x0 = 20.f, y0 = 16.f, w = ((float)getWidth() - x0 - 1.f) / (float)jmax(1, loops_), h = ((float)getHeight() - y0 - 1.f) / (float)jmax(1, loops_);
-  return {x0 + w * (float)t + 0.5f, y0 + h * (float)f + 0.5f, w, h};
-}
-bool MatrixView::at(Point<float> q, int &f, int &t) const {
-  for (f = 0; f < loops_; f++) for (t = 0; t < loops_; t++) if (cell(f, t).contains(q)) return f != t;
-  return false;
-}
-void MatrixView::paint(Graphics &g) {
-  for (int i = 0; i < loops_; i++) {
-    g.setFont(style_.bold(11.f)); g.setColour(Style::side(i));
-    g.drawText(String(i + 1), cell(0, i).withY(0.f).withHeight(15.f), Justification::centred, false);
-    g.drawText(String(i + 1), cell(i, 0).withX(0.f).withWidth(16.f), Justification::centred, false);
-  }
-  for (int f = 0; f < loops_; f++) for (int t = 0; t < loops_; t++) {
-    const auto r = cell(f, t); const int k = shown_[(size_t)f][(size_t)t];
-    if (f == t) {                       // itself: hatched
-      g.saveState(); g.reduceClipRegion(r.toNearestInt()); g.setColour(Style::ink.withAlpha(0.35f));
-      for (float x = r.getX() - r.getHeight(); x < r.getRight(); x += 5.f) g.drawLine(x, r.getBottom(), x + r.getHeight(), r.getY(), 0.8f);
-      g.restoreState();
-    } else { g.setColour(Style::paper.withAlpha(k ? 1.f : 0.55f)); g.fillRect(r); if (k) { g.setColour(kindColour(k)); g.fillRect(r.reduced(2.f).translated(0.5f, 0.5f)); } }
-    g.setColour(Style::ink); g.drawRect(r.withWidth(r.getWidth() + 1.f).withHeight(r.getHeight() + 1.f), 1.f);
-    if (k && f != t) { g.setColour(Style::paper); g.setFont(style_.bold(11.f)); g.drawText(kindName(k), r, Justification::centred, false); }
-  }
-}
-// Painting on a ready-made patch copies it to "own" first, so nothing you see is lost.
-void MatrixView::put(int f, int t) {
-  p_.putLink(f, t, painting_);
-  step();
-}
-void MatrixView::mouseDown(const MouseEvent &e) {
-  int f, t; painting_ = -1;
-  if (!at(e.position, f, t)) return;
-  painting_ = shown_[(size_t)f][(size_t)t] == brush ? (int)rfp::OFF : brush;     // the same kind again: off
-  put(f, t);
-}
-void MatrixView::mouseDrag(const MouseEvent &e) { int f, t; if (painting_ >= 0 && at(e.position, f, t)) put(f, t); }
-void MatrixView::mouseUp(const MouseEvent &) { painting_ = -1; }
-String MatrixView::getTooltip() {
-  int f, t;
-  if (!at(getMouseXYRelative().toFloat(), f, t)) return {};
-  const String a = "Loop " + String(f + 1), b = "loop " + String(t + 1);
-  switch (shown_[(size_t)f][(size_t)t]) {
-    case rfp::AUTO: return a + " acts on " + b + " in the way Character says.";
-    case rfp::TONE: return a + "'s sound is the ring modulator's carrier in " + b + ".";
-    case rfp::PITCH: return a + " moves " + b + "'s carrier pitch: slow drift, or FM when Character is high.";
-    case rfp::LEVEL: return "When " + a.toLowerCase() + " swells it pushes " + b + " down, then lets go.";
-    case rfp::TIME: return a + " bends " + b + "'s delay time, like tape.";
-    case rfp::FEED: return a + "'s sound goes into " + b + "'s delay.";
-    default: return a + " to " + b + ": not connected. Click to connect.";
-  }
-}
-
-// ------------------------------------------------------------------ knob
-Knob::Knob(Style &st) : style_(st) {
-  setSliderStyle(RotaryHorizontalVerticalDrag);
-  setTextBoxStyle(NoTextBox, false, 0, 0);
+// ------------------------------------------------------------------ knobs and sliders
+Turn::Turn(Processor &p, const String &title, SliderStyle s) : Slider(s, NoTextBox), p_(p) {
+  setTitle(title); setMouseDragSensitivity(200); setWantsKeyboardFocus(false);
   setRotaryParameters(MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true);
 }
-void Knob::paint(Graphics &g) {
-  const auto b = getLocalBounds().toFloat().reduced(1.f); const auto c = b.getCentre();
-  const float r = b.getWidth() * 0.5f, v = (float)valueToProportionOfLength(getValue());
-  const float a0 = MathConstants<float>::pi * 1.25f, a = a0 + v * MathConstants<float>::pi * 1.5f;
-  // a ring of short leaning lines, like the discs: lit up to the value
-  Path off, on;
-  for (int i = 0; i <= 40; i++) {
-    const float q = a0 + (float)i / 40.f * MathConstants<float>::pi * 1.5f;
-    const auto p0 = c.getPointOnCircumference(r - 8.f, q), p1 = c.getPointOnCircumference(r, q + 0.09f);
-    ((float)i / 40.f <= v + 1e-4f && v > 0.f ? on : off).addLineSegment({p0, p1}, 1.8f);
+void Turn::to(const String &name) {
+  if (pid == name) return;
+  pid = name; tie_.reset(); tie_ = std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(p_.params, name, *this);
+  if (auto *q = p_.params.getParameter(name)) setDoubleClickReturnValue(true, q->convertFrom0to1(q->getDefaultValue()));
+}
+void Turn::paint(Graphics &g) {
+  const float v = (float)valueToProportionOfLength(getValue()); const auto b = getLocalBounds().toFloat();
+  g.setColour(line);
+  if (isRotary()) {
+    const float z = b.getWidth() / 72.f, pi = MathConstants<float>::pi, a = pi * (1.25f + 1.5f * v); const auto c = b.getCentre();
+    g.drawEllipse(Rectangle<float>(48 * z, 48 * z).withCentre(c), 1.3f);
+    g.drawLine({c, c.getPointOnCircumference(24 * z, a)}, 1.3f);
+    if (v > 0) { Path p; p.addCentredArc(c.x, c.y, 33 * z, 33 * z, 0, pi * 1.25f, a, true); g.strokePath(p, PathStrokeType(2.6f)); }
+    return;
   }
-  g.setColour(Style::ink.withAlpha(0.28f)); g.fillPath(off);
-  g.setColour(Style::ink); g.fillPath(on);
-  const float d = r - 13.f;
-  g.setColour(isMouseOverOrDragging() ? Style::paper : Style::paper.withAlpha(0.7f)); g.fillEllipse(Rectangle<float>(2 * d, 2 * d).withCentre(c));
-  g.setColour(Style::ink); g.drawEllipse(Rectangle<float>(2 * d, 2 * d).withCentre(c), 1.f);
-  g.drawEllipse(Rectangle<float>(2 * d - 8.f, 2 * d - 8.f).withCentre(c), 1.f);
-  g.setColour(Style::ochre); g.drawLine({c.getPointOnCircumference(d * 0.25f, a), c.getPointOnCircumference(d - 2.f, a)}, 3.f);
+  const float grab = isMouseOverOrDragging() ? 15.f : 13.f;
+  if (isVertical()) { const float y = b.getBottom() - 6.5f - v * (b.getHeight() - 13.f), x = b.getCentreX(); g.fillRect(x - .65f, 0.f, 1.3f, b.getHeight()); g.fillRect(Rectangle<float>(grab, grab).withCentre({x, y})); }
+  else { const float x = 6.5f + v * (b.getWidth() - 13.f), y = b.getCentreY(); g.fillRect(0.f, y - .65f, b.getWidth(), 1.3f); g.fillRect(Rectangle<float>(grab, grab).withCentre({x, y})); }
 }
 
-// ------------------------------------------------------------------ one side
-static RangedAudioParameter &par(Processor &p, const String &n) { auto *q = p.params.getParameter(n); jassert(q != nullptr); return *q; }
-// black value text without a box around it
-static void plain(Slider &s) {
-  s.setColour(Slider::textBoxTextColourId, Style::ink);
-  s.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-  s.setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
-  s.setColour(Slider::textBoxHighlightColourId, Style::ochre.withAlpha(0.35f));
+// ------------------------------------------------------------------ a loop
+LoopView::LoopView(Panel &p, int s) : Button("loop " + String(s + 1)), panel_(p), s_(s) { onClick = [this] { panel_.openLoop(s_); }; }
+void LoopView::step() {
+  const auto &t = panel_.p.meters(s_).trace; double sig = t.pass.load() * 100.0 + t.bin.load();
+  const int row = (int)((t.pass.load() % rfp::Trace::kRings) * rfp::Trace::kBins);
+  float sum = 0; for (int b = 0; b < rfp::Trace::kBins; b += 3) sum += t.level[(size_t)(row + b)].load(std::memory_order_relaxed);
+  sig = sum < 1e-4f && std::abs(was_ - std::floor(was_)) < 1e-9 ? 0 : sig + sum * 1e-3 + 0.5;                 // silent: stand still after one last picture
+  sig += 1e9 * ((panel_.loop == s_) + 2 * (panel_.overFrom == s_ || panel_.overTo == s_) + 4 * panel_.p.words + 8 * (panel_.p.get(id::of(s_, id::on)) > .5f));
+  if (sig != was_) { was_ = sig; repaint(); }
 }
-static StringArray digits() { StringArray a{"open"}; for (int i = 1; i <= 12; i++) a.add(String(i)); return a; }
-
-Side::Side(Processor &p, Style &st, int side)
-    : s(side), disc(p, st, side),
-      note(par(p, id::of(s, id::note)), st, {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}, Style::side(s)),
-      octave(par(p, id::of(s, id::octave)), st, {"-12", "0", "+12"}, Style::side(s)),
-      overtone(par(p, id::of(s, id::overtone)), st, digits(), Style::side(s)),
-      glide(par(p, id::of(s, id::glide)), st, {"2 s", "20 s", "60 s"}, Style::ink),
-      comp(par(p, id::of(s, id::comp)), st, {"light", "medium", "hard", "max"}, Style::ink),
-      on("loop"), input("input"),
-      onA(p.params, id::of(s, id::on), on), inputA(p.params, id::of(s, id::input), input),
-      retune(par(p, id::of(s, id::retune)), "retune"), clear(par(p, id::of(s, id::clear)), "clear"),
-      delayA(p.params, id::of(s, id::delay), delay), ringA(p.params, id::of(s, id::ring), ring), reverbA(p.params, id::of(s, id::reverb), reverb) {
-  note.piano = true; overtone.firstWidth = 1.7f;
-  note.shown = [&p, side] { return p.shownNote(side); };
-  octave.shown = [&p, side] { return p.shownOctave(side) + 1; };
-  // clicking takes over from MIDI, keeping the other half (key or octave) as it sounds
-  auto keep = [&p, side] {
-    if (p.shownNote(side) == (int)par(p, id::of(side, id::note)).convertFrom0to1(par(p, id::of(side, id::note)).getValue())
-        && p.shownOctave(side) + 1 == (int)par(p, id::of(side, id::octave)).convertFrom0to1(par(p, id::of(side, id::octave)).getValue())) { p.forgetMidi(side); return; }
-    const int n = p.shownNote(side), o = p.shownOctave(side) + 1;
-    auto &np = par(p, id::of(side, id::note)); auto &op = par(p, id::of(side, id::octave));
-    np.setValueNotifyingHost(np.convertTo0to1((float)n)); op.setValueNotifyingHost(op.convertTo0to1((float)o));
-    p.forgetMidi(side);
+void LoopView::paintButton(Graphics &g, bool over, bool) {
+  const float z = (float)getWidth(), mid = z / 2; const int rings = z > 200 ? 9 : z > 160 ? 7 : 5;
+  const bool lit = panel_.loop == s_ || panel_.overFrom == s_ || panel_.overTo == s_;
+  // two boxes seen from an angle, one inside the other, leaning opposite ways
+  auto box = [&](float x, float y, float q, float dx, float dy, float w) {
+    g.drawRect(x - w / 2, y - w / 2, q + w, q + w, w); g.drawRect(x + dx - w / 2, y + dy - w / 2, q + w, q + w, w);
+    for (auto [i, j] : {std::pair{0.f, 0.f}, {q, 0.f}, {0.f, q}, {q, q}}) g.drawLine(x + i, y + j, x + i + dx, y + j + dy, w);
   };
-  note.picked = keep; octave.picked = keep;
-  on.setClickingTogglesState(true); input.setClickingTogglesState(true);
-  for (auto *sl : {&delay, &ring, &reverb}) {
-    sl->setSliderStyle(Slider::LinearHorizontal);
-    sl->setTextBoxStyle(Slider::TextBoxRight, false, 74, 20);
-    plain(*sl); sl->setColour(Slider::thumbColourId, Style::side(s));
-    sl->setScrollWheelEnabled(true);
+  g.setColour(line);
+  const float o = z * .075f, q = z * .7f, q0 = (z - q - o * .5f) / 2;
+  box(1.5f, o + .5f, z - o - 3, o, -o + 1, lit ? 2.6f : over ? 1.7f : 1.1f);
+  box(q0, q0, q, o * .5f, o * .5f, 1.1f);
+  // the trips: the louder, the further the line swings out
+  const auto &t = panel_.p.meters(s_).trace; const uint32_t pass = t.pass.load(); const int at = t.bin.load();
+  const float R = z * .3f, r0 = z * .075f, dr = (R - r0) / (float)rings;
+  for (int i = 0; i < rings; i++) {
+    const uint32_t row = ((pass - (uint32_t)i) % rfp::Trace::kRings) * (uint32_t)rfp::Trace::kBins; const float r = r0 + dr * ((float)i + .6f); const int end = i ? 96 : at + 1;
+    float top = 0; Path p;
+    for (int b = 0; b <= end; b++) {
+      const float amp = std::sqrt(jlimit(0.f, 1.f, t.level[row + (uint32_t)jmin(b, 95)].load(std::memory_order_relaxed) * .8f)); top = jmax(top, amp);
+      const int side = (b / 24) % 4; const float f = (float)(b % 24) / 24.f * 2 - 1, w = r + (b & 1 ? 1.f : -.35f) * amp * dr * .95f;
+      const Point<float> v = side == 0 ? Point<float>(f * r, -w) : side == 1 ? Point<float>(w, f * r) : side == 2 ? Point<float>(-f * r, w) : Point<float>(-w, -f * r);
+      if (b) p.lineTo(v.translated(mid, mid)); else p.startNewSubPath(v.translated(mid, mid));
+    }
+    if (i) p.closeSubPath();
+    g.setColour(line.withAlpha((.22f + .78f * jmin(1.f, top * 2.5f)) * (1.f - .4f * (float)i / (float)rings)));
+    g.strokePath(p, PathStrokeType(1.1f));
   }
-  delay.setTitle("Delay"); ring.setTitle("Ring mod"); reverb.setTitle("Reverb");
-  delay.setDoubleClickReturnValue(true, 8.0); ring.setDoubleClickReturnValue(true, 0.5); reverb.setDoubleClickReturnValue(true, 0.6);
-
-  disc.setTooltip("Each ring is one trip through the delay, newest in the middle. Dark, long lines are loud. Click to see this loop's controls below.");
-  note.setTooltip("Pitch of the ring modulator's carrier. MIDI notes set it too.");
-  octave.setTooltip("Carrier an octave down or up.");
-  overtone.setTooltip("A resonant filter inside the loop, on this overtone of the carrier. Only sound near it keeps going round. Open = off.");
-  glide.setTooltip("How slowly the filter moves to a new overtone.");
-  comp.setTooltip("How hard the loop is turned down as it gets louder.");
-  on.setTooltip("Off: the loop dies away and goes silent.");
-  input.setTooltip("Off closes the input: the loop plays on its own.");
-  retune.setTooltip("Move the carrier to a new random pitch, up to an octave away. Swells in the loop do this by themselves.");
-  clear.setTooltip("Silence the loop. It can start again from new input or from its own noise.");
-  delay.setTooltip("Time round the loop, in steps of 1/8 beat.");
-  ring.setTooltip("0 % is a plain echo, 100 % is full ring modulation on every trip.");
-  reverb.setTooltip("Reverb inside the loop.");
+  g.setColour(line); const float e = z * .035f; const auto dot = Rectangle<float>(2 * e, 2 * e).withCentre({mid, mid});
+  if (panel_.p.words) { g.setFont(look::font(13.f)); g.drawText(String(s_ + 1), Rectangle<float>(30, 16).withCentre({mid, mid}), Justification::centred, false); }
+  else if (panel_.p.get(id::of(s_, id::on)) > .5f) g.fillRect(dot); else g.drawRect(dot, 1.3f);          // full = on
 }
 
-// ------------------------------------------------------------------ the whole panel
-static StringArray counts() { return {"2", "3", "4", "5", "6", "7", "8"}; }
-Panel::Panel(Processor &p, Style &st)
-    : p_(p), style_(st),
-      mixA_(p.params, id::mix, mix_), gainA_(p.params, id::gain, gain_), feedA_(p.params, id::feed, feed_), bpmA_(p.params, id::bpm, bpm_),
-      mono_(par(p, id::mono), st, {"stereo", "mono"}, Style::ink), sync_(par(p, id::sync), st, {"own", "Live"}, Style::ink),
-      midi_(par(p, id::midi), st, {"all", "by ch"}, Style::ink), loops_(par(p, id::loops), st, counts(), Style::ochre),
-      outputs_(par(p, id::outputs), st, {"stereo mix", "pairs", "separate"}, Style::ink),
-      patch_(par(p, id::patch), st, {"ring", "pairs", "all", "own"}, Style::ink),
-      cross_(st), character_(st), crossA_(p.params, id::cross, cross_), characterA_(p.params, id::character, character_), matrix_(p, st), map_(p, st, matrix_) {
-  setOpaque(true);
-  for (int s = 0; s < rfp::kMaxLoops; s++) {
-    auto *d = sides_.add(new Side(p, st, s));
-    d->disc.picked = [this, s] { showPair(s / 2); };
-    for (Component *c : std::initializer_list<Component *>{&d->disc, &d->note, &d->octave, &d->overtone, &d->glide, &d->comp, &d->on, &d->input,
-                                                          &d->retune, &d->clear, &d->delay, &d->ring, &d->reverb}) addChildComponent(c);
+// ------------------------------------------------------------------ the pin board
+Board::Board(Panel &p) : panel_(p), p_(p.p) { setTitle("pin board"); }
+int Board::size() const { return p_.loops() + (p_.blipOn() ? 1 : 0); }
+int Board::node(int i) const { return i >= p_.loops() ? kBox : i; }
+Rectangle<float> Board::cell(int a, int b) const {
+  const int n = p_.loops(); const float w = (float)getWidth() / (float)size();
+  return {w * (float)jmin(b, n), w * (float)jmin(a, n), w, w};
+}
+bool Board::at(Point<float> q, int &a, int &b) const {
+  const int n = size(), i = (int)std::floor(q.y / (float)getHeight() * (float)n), j = (int)std::floor(q.x / (float)getWidth() * (float)n);
+  if (i < 0 || j < 0 || i >= n || j >= n || i == j) return false;
+  a = node(i); b = node(j); return true;
+}
+void Board::step() {
+  String s; s << size() << panel_.overFrom << panel_.overTo;
+  for (int i = 0; i < size(); i++) for (int j = 0; j < size(); j++) { const auto a = p_.pin(node(i), node(j)), b = p_.pinNow(node(i), node(j)); s << a.kind << b.kind << ' ' << roundToInt(a.amount * 100) << ' ' << roundToInt(b.amount * 20); }
+  if (s != was_) { was_ = s; repaint(); }
+}
+void Board::paint(Graphics &g) {
+  const int n = size(); const float w = (float)getWidth() / (float)n, big = jmin(34.f, w * .8f), all = (float)getWidth();
+  g.setColour(line); g.drawRect(getLocalBounds().toFloat(), 1.2f);
+  if (p_.blipOn()) { const float x = w * (float)p_.loops(); dashedLine(g, x, 0, x, all); dashedLine(g, 0, x, all, x); }
+  if (panel_.overFrom >= 0) { const auto c = cell(panel_.overFrom, panel_.overTo).getCentre(); g.setColour(line.withAlpha(.55f)); g.fillRect(0.f, c.y - .5f, all, 1.f); g.fillRect(c.x - .5f, 0.f, 1.f, all); }
+  for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) {
+    const int a = node(i), b = node(j); const auto c = cell(a, b).getCentre();
+    if (i == j) { g.setColour(line.withAlpha(.6f)); g.fillEllipse(Rectangle<float>(3, 3).withCentre(c)); continue; }
+    const Pin mine = p_.pin(a, b); Pin now = held_ ? mine : p_.pinNow(a, b); if (now.amount < .05f) now.kind = rfp::OFF;
+    const bool over = a == panel_.overFrom && b == panel_.overTo;
+    if (now.kind != rfp::OFF) { look::pin(g, now.kind, c, big * (.42f + .58f * now.amount), line, ground); continue; }
+    const float d = mine.kind != rfp::OFF ? big * .8f : over ? 15.f : 9.f;                   // a dashed ring: your pin, taken out by the Blippoo for now
+    g.setColour(ground); g.fillEllipse(Rectangle<float>(d, d).withCentre(c)); g.setColour(line); ring(g, c, d, mine.kind != rfp::OFF);
   }
-  for (auto *f : {&mix_, &gain_, &feed_}) {
-    f->setSliderStyle(Slider::LinearVertical);
-    f->setTextBoxStyle(Slider::TextBoxBelow, false, 40, 16);
-    plain(*f); f->setColour(Slider::thumbColourId, Style::ochre);
-    addAndMakeVisible(f);
-  }
-  mix_.setTitle("Mix"); gain_.setTitle("Loop gain"); feed_.setTitle("Input feed"); bpm_.setTitle("Own tempo");
-  cross_.setTitle("Cross"); character_.setTitle("Character");
-  mix_.setDoubleClickReturnValue(true, 0.5); gain_.setDoubleClickReturnValue(true, 0.6); feed_.setDoubleClickReturnValue(true, 0.82);
-  bpm_.setDoubleClickReturnValue(true, 150.0); cross_.setDoubleClickReturnValue(true, 0.0); character_.setDoubleClickReturnValue(true, 0.3);
-  mix_.setTooltip("Dry input against the loops. Both are full in the middle.");
-  gain_.setTooltip("How much comes back round the loops. Low dies away, high keeps going.");
-  feed_.setTooltip("How much of the input goes into the loops. The dry sound stays the same.");
-  bpm_.setSliderStyle(Slider::LinearBar); bpm_.setTextBoxStyle(Slider::TextBoxLeft, false, 100, 18);
-  plain(bpm_);
-  bpm_.setTooltip("The tempo used when sync is on \"own\", or when the host gives none. Drag, or double-click to type.");
-  for (auto *c : {&mono_, &sync_, &midi_, &loops_, &outputs_, &patch_}) addAndMakeVisible(c);
-  for (auto *c : {&cross_, &character_}) addAndMakeVisible(c);
-  addAndMakeVisible(bpm_); addAndMakeVisible(matrix_);
-  mono_.setTooltip("Mono: every loop gets left and right mixed together. Stereo: odd loops get left, even loops right.");
-  sync_.setTooltip("Live: delay times follow the host's tempo. Own: they use the tempo below.");
-  midi_.setTooltip("All: every MIDI note sets every carrier. By channel: MIDI channel 1 plays loop 1, channel 2 loop 2, and so on.");
-  loops_.setTooltip("How many loops are running.");
-  outputs_.setTooltip("Stereo mix: all loops, spread from left to right. Pairs: loops 1 + 2 on the main output, 3 + 4 on Out 2, 5 + 6 on Out 3, 7 + 8 on Out 4. "
-                      "Separate: every loop on an output of its own.");
-  patch_.setTooltip("Ring: each loop acts on the next, the last on the first. Pairs: 1 and 2, 3 and 4, ... All: everyone on everyone. Own: what you painted.");
-  cross_.setTooltip("How strongly the loops act on each other. At zero they are separate.");
-  character_.setTooltip("Slow: swells push neighbours down and drift their pitch, so the loops take turns. Fast: they modulate each other at audio speed, up to one loop's sound being the next one's carrier.");
-  static const char *tips[] = {"", "Auto: follows the Character knob.", "Tone: the sender's sound replaces the sine carrier. Works through ring mod, so keep that up.",
-    "Pitch: the sender moves the carrier. Slow drift, or FM when Character is high.", "Level: the sender's swell pushes the receiver down, then lets go.",
-    "Time: the sender bends the delay time, like tape.", "Feed: the sender's sound goes into the receiver's delay."};
-  for (int k = 1; k < rfp::LINKS; k++) {
-    auto *b = brushes_.add(new TextButton(kindName(k)));
-    b->setRadioGroupId(77); b->setClickingTogglesState(true); b->setToggleState(k == rfp::AUTO, dontSendNotification);
-    b->setTooltip(String(tips[k]) + " Pick it, then click cells above.");
-    b->setColour(TextButton::buttonOnColourId, kindColour(k));
-    b->onClick = [this, k] { matrix_.brush = k; };
-    addAndMakeVisible(b);
-  }
-  clearPins_.setTooltip("Take every connection out. Press again to put them back.");
-  clearPins_.onClick = [this] { p_.clearPins(); matrix_.step(); };
-  clearLoops_.setTooltip("Empty every loop at once. The settings stay.");
-  clearLoops_.onClick = [this] { p_.clearLoops(); };
-  mapButton_.setTooltip("Map the knobs and pads of a MIDI controller to the controls. The mapping is saved with the Live set, and can be saved to a file.");
-  mapButton_.onClick = [this] { mapMidi(!map_.isVisible()); };
-  for (auto *b : {&clearPins_, &clearLoops_, &mapButton_}) addAndMakeVisible(b);
-  auto mid = [](Component &c, const String &pid) { c.getProperties().set("mid", pid); };
-  mid(mix_, id::mix); mid(gain_, id::gain); mid(feed_, id::feed); mid(bpm_, id::bpm); mid(mono_, id::mono); mid(sync_, id::sync); mid(midi_, id::midi);
-  mid(loops_, id::loops); mid(outputs_, id::outputs); mid(patch_, id::patch); mid(cross_, id::cross); mid(character_, id::character);
-  mid(clearPins_, "clearpins"); mid(clearLoops_, "clearloops");
-  for (auto *d : sides_) {
-    const std::pair<Component *, const String &> all[] = {{&d->note, id::note}, {&d->octave, id::octave}, {&d->overtone, id::overtone}, {&d->glide, id::glide},
-      {&d->comp, id::comp}, {&d->on, id::on}, {&d->input, id::input}, {&d->retune, id::retune}, {&d->clear, id::clear}, {&d->delay, id::delay}, {&d->ring, id::ring}, {&d->reverb, id::reverb}};
-    for (auto &[c, n] : all) mid(*c, id::of(d->s, n));
-  }
-  addChildComponent(map_);
-  setSize(W, H);
+}
+void Board::mouseDown(const MouseEvent &e) {
+  int a, b; painting_ = held_ = moved_ = false;
+  if (!at(e.position, a, b)) return;
+  const Pin v = p_.pin(a, b); from_ = a; to_ = b;
+  if (v.kind == rfp::OFF || v.kind != p_.brush) { painting_ = true; p_.setPin(a, b, {p_.brush, 1.f}); }
+  else { held_ = true; startY_ = e.y; startAt_ = v.amount; }
   step();
 }
-void Panel::showPair(int pair) {
-  pair = jlimit(0, (p_.loops() - 1) / 2, pair);
-  pair_ = pair;
-  for (auto *d : sides_) {
-    const bool show = d->s / 2 == pair && d->s < p_.loops();
-    for (Component *c : std::initializer_list<Component *>{&d->note, &d->octave, &d->overtone, &d->glide, &d->comp, &d->on, &d->input,
-                                                          &d->retune, &d->clear, &d->delay, &d->ring, &d->reverb}) c->setVisible(show);
-    d->disc.setVisible(d->s < p_.loops());
-    d->disc.chosen = show && p_.loops() > 2;
-  }
-  repaint();
+void Board::mouseDrag(const MouseEvent &e) {
+  int a, b;
+  if (held_) {
+    const int d = startY_ - e.y; if (std::abs(d) > 3) moved_ = true;
+    if (moved_) p_.setPin(from_, to_, {p_.pin(from_, to_).kind, jlimit(.1f, 1.f, startAt_ + (float)d / 120.f)});
+  } else if (painting_ && at(e.position, a, b) && p_.pin(a, b).kind == rfp::OFF) p_.setPin(a, b, {p_.brush, 1.f});
+  step();
 }
-void Panel::resized() {
-  // the discs share the area on the left: one row up to four, two rows from five on
-  const int n = p_.loops(), rows = n > 4 ? 2 : 1, columns = n > 4 ? 4 : n, gap = 16, areaW = 600, areaH = 308;
-  const int size = jmin(290, (areaW - gap * (columns - 1)) / columns, (areaH - gap * (rows - 1)) / rows);
-  const int y0 = 104 + (areaH - rows * size - (rows - 1) * gap) / 2;
-  const int step = columns > 1 ? (areaW - size) / (columns - 1) : 0;
-  for (auto *d : sides_) {
-    d->disc.setBounds(40 + (d->s % columns) * step, y0 + jmin(d->s / columns, 1) * (size + gap), size, size);
-    const int x = left(d->s);
-    d->note.setBounds(x, 452, 301, 34); d->octave.setBounds(x + 310, 452, 90, 34);
-    d->overtone.setBounds(x, 510, 301, 24); d->glide.setBounds(x + 310, 510, 90, 24);
-    d->delay.setBounds(x + 76, 542, 324, 26); d->ring.setBounds(x + 76, 568, 324, 26); d->reverb.setBounds(x + 76, 594, 324, 26);
-    d->comp.setBounds(x + 84, 626, 316, 24);
-    TextButton *b[] = {&d->on, &d->input, &d->retune, &d->clear};
-    for (int i = 0; i < 4; i++) b[i]->setBounds(x + i * 102, 662, 94, 28);
-  }
-  map_.setBounds(getLocalBounds());
-  clearPins_.setBounds(946, 184, 54, 18); clearLoops_.setBounds(946, 30, 54, 22); mapButton_.setBounds(460, 726, 120, 18);
-  loops_.setBounds(740, 30, 198, 22); outputs_.setBounds(740, 60, 260, 22);
-  cross_.setBounds(666, 104, 76, 76); character_.setBounds(840, 104, 76, 76);
-  patch_.setBounds(664, 204, 336, 22);
-  matrix_.setBounds(660, 230, 341, 156);
-  for (int i = 0; i < brushes_.size(); i++) brushes_[i]->setBounds(664 + i * 56, 390, 57, 22);
-  mix_.setBounds(460, 462, 40, 140); gain_.setBounds(500, 462, 40, 140); feed_.setBounds(540, 462, 40, 140);
-  mono_.setBounds(502, 610, 78, 20); midi_.setBounds(502, 636, 78, 20); sync_.setBounds(502, 662, 78, 20);
-  bpm_.setBounds(502, 686, 78, 18);
+void Board::mouseUp(const MouseEvent &) { if (held_ && !moved_) p_.setPin(from_, to_, {}); painting_ = held_ = false; step(); }
+void Board::mouseMove(const MouseEvent &e) { int a = -1, b = -1; if (!at(e.position, a, b)) a = b = -1; panel_.overFrom = a; panel_.overTo = b; step(); }
+void Board::mouseExit(const MouseEvent &) { panel_.overFrom = panel_.overTo = -1; step(); }
+int Board::heldPercent() const { return held_ && moved_ ? roundToInt(p_.pin(from_, to_).amount * 100.f) : -1; }
+String Board::getTooltip() {
+  int a, b;
+  if (!p_.words || !at(getMouseXYRelative().toFloat(), a, b)) return {};
+  static const char *says[] = {"is not connected to", "acts, the way character says, on", "replaces the ring mod carrier of", "moves the pitch of", "pushes down, when it swells,", "bends the delay time of", "feeds its sound into"};
+  static const char *into[] = {"is not connected to", "writes the bits of", "writes the bits of", "moves the pitch of", "hushes, when it is loud,", "speeds up and slows down", "feeds its sound through"};
+  const Pin v = p_.pin(a, b);
+  return who(a, true) + " " + (b == kBox ? into[v.kind] : a == kBox && v.kind == rfp::AUTO ? says[rfp::FEED] : says[v.kind]) + " " + who(b) + "." + (v.kind ? " Strength " + pct(v.amount) + "." : "");
 }
-void Panel::step() {
-  if (count_ != p_.loops()) { count_ = p_.loops(); resized(); showPair(pair_ < 0 ? 0 : pair_); }
-  matrix_.step(); map_.step();
-  for (auto *d : sides_) if (d->s < count_) { d->disc.step(); d->note.refresh(); d->octave.refresh(); }
-  bpm_.setAlpha(p_.synced.load() ? 0.35f : 1.f);
-  repaint(40, 698, 960, 34);
-  repaint(744, 122, 90, 40); repaint(918, 122, 90, 40);
+
+// ------------------------------------------------------------------ where everything comes out
+Routes::Routes(Panel &p, bool onlyBox) : panel_(p), p_(p.p), box_(onlyBox) { setTitle(onlyBox ? "Blippoo output" : "outputs"); }
+int Routes::rows() const { return box_ ? 1 : p_.loops() + (p_.blipOn() ? 1 : 0); }
+int Routes::source(int i) const { return box_ || i >= p_.loops() ? kBox : i; }
+int Routes::pairs() const { const int n = p_.deviceChannels.load(); return n > 0 ? jlimit(1, kPairs, (n + 1) / 2) : kPairs; }
+Rectangle<float> Routes::row(int i) const { const float h = (float)getHeight() / (float)rows(); return {0.f, h * (float)i, (float)getWidth(), h}; }
+Point<float> Routes::hole(int i, int c) const {
+  const float w = (float)getWidth() / (float)(pairs() + 1), y = row(i).getCentreY();
+  return {c < 0 ? w / 2 : w * ((float)(1 + c / 2) + (c & 1 ? .72f : .28f)), y};
 }
-void Panel::paint(Graphics &g) {
-  // silver card
-  ColourGradient foil(Colour(0xffe3e4e5), 0.f, 0.f, Colour(0xffc3c5c9), (float)W, (float)H, false);
-  foil.addColour(0.35, Colour(0xffcfd1d4)); foil.addColour(0.55, Colour(0xffe2e3e4)); foil.addColour(0.8, Colour(0xffc9cbcf));
-  g.setGradientFill(foil); g.fillAll();
-
-  g.setColour(Style::ochre); g.setFont(style_.title(66.f));
-  g.drawText("RECURSIVE FEEDBACK", 36, 20, 600, 70, Justification::centredLeft, false);
-  g.setColour(Style::ink); g.setFont(style_.bold(12.f));
-  g.drawText("loops", 664, 30, 76, 22, Justification::centredLeft, false);
-  g.drawText("output", 664, 60, 76, 22, Justification::centredLeft, false);
-
-  auto knob = [&](int x, const String &name, const String &value) {
-    g.setFont(style_.bold(12.f)); g.setColour(Style::ink); g.drawText(name, x, 124, 86, 16, Justification::centredLeft, false);
-    g.setFont(style_.text(12.f)); g.setColour(Style::grey); g.drawText(value, x, 141, 86, 16, Justification::centredLeft, false);
-  };
-  knob(750, "cross", String(roundToInt(cross_.getValue() * 100.0)) + " %");
-  const double ch = character_.getValue();
-  knob(924, "character", ch < 0.34 ? "slow" : ch < 0.67 ? "between" : "fast");
-
-  g.setColour(Style::ink); g.setFont(style_.bold(11.f));
-  g.drawText("who modulates whom: rows send, columns receive", 664, 186, 336, 16, Justification::centredLeft, false);
-  g.drawFittedText("mix", 460, 432, 40, 28, Justification::centredBottom, 2);
-  g.drawFittedText("loop\ngain", 500, 432, 40, 28, Justification::centredBottom, 2);
-  g.drawFittedText("input\nfeed", 540, 432, 40, 28, Justification::centredBottom, 2);
-  g.drawText("input", 460, 610, 42, 20, Justification::centredLeft);
-  g.drawText("midi", 460, 636, 42, 20, Justification::centredLeft);
-  g.drawText("tempo", 460, 662, 42, 20, Justification::centredLeft);
-  g.drawText(String(p_.bpmNow.load(), 1) + " bpm", 460, 708, 120, 16, Justification::centredRight, false);
-
-  for (auto *d : sides_) {
-    const int s = d->s, x = left(s);
-    if (s / 2 != pair_) continue;
-    if (s >= count_) {
-      g.setFont(style_.text(12.f)); g.setColour(Style::grey);
-      g.drawText("Add a loop to use this side.", x, 452, 400, 34, Justification::centredLeft, false);
-      continue;
+bool Routes::at(Point<float> q, int &r, int &c) const {
+  if (!getLocalBounds().toFloat().contains(q)) return false;
+  const float w = (float)getWidth() / (float)(pairs() + 1);
+  r = jlimit(0, rows() - 1, (int)(q.y / (float)getHeight() * (float)rows())); c = q.x < w ? -1 : jmin(2 * pairs() - 1, (int)((q.x - w) / w * 2.f));
+  return true;
+}
+void Routes::step() {
+  String s; s << rows() << '/' << pairs() << '/' << overRow_ << '/' << overHole_; for (int i = 0; i < rows(); i++) s << '/' << p_.routeOf(source(i)) << ' ' << p_.routeNow(source(i));
+  if (s != was_) { was_ = s; repaint(); }
+}
+void Routes::paint(Graphics &g) {
+  const float w = (float)getWidth() / (float)(pairs() + 1), h = row(0).getHeight(), big = jmin(box_ ? 11.f : 20.f, w * (box_ ? .5f : .46f), h * .8f), small = jmin(9.f, big * .62f);
+  g.setColour(line); g.drawRect(getLocalBounds().toFloat(), 1.2f);
+  dashedLine(g, w, 0, w, (float)getHeight());
+  if (!box_ && p_.blipOn()) dashedLine(g, 0, row(rows() - 1).getY(), (float)getWidth(), row(rows() - 1).getY());
+  for (int i = 0; i < rows(); i++) {
+    const int want = p_.routeOf(source(i)), now = p_.routeNow(source(i)), pair = route::pairOf(want);
+    if (i == overRow_ && !box_) { g.setColour(line.withAlpha(.4f)); g.fillRect(0.f, hole(i, -1).y - .5f, (float)getWidth(), 1.f); }
+    if (now == want && route::left(want) && route::right(want)) { g.setColour(line); g.drawLine({hole(i, 2 * pair), hole(i, 2 * pair + 1)}, box_ ? 2.f : 3.f); }   // a pair
+    for (int c = -1; c < 2 * pairs(); c++) {
+      const bool mine = c < 0 ? want == route::kMix : c / 2 == pair && (c & 1 ? route::right(want) : route::left(want)), here = c < 0 ? now == route::kMix : mine && now == want;
+      const auto at = hole(i, c); g.setColour(line);
+      if (here) { g.fillEllipse(Rectangle<float>(big, big).withCentre(at)); continue; }
+      const float d = mine ? big : i == overRow_ && c == overHole_ ? small * 1.5f : small;
+      g.setColour(ground); g.fillEllipse(Rectangle<float>(d, d).withCentre(at)); g.setColour(line); ring(g, at, d, mine);   // dashed: chosen, but that output is not there (yet)
     }
-    g.setFont(style_.bold(11.f));
-    g.setColour(Style::side(s)); g.fillRect(x, 432, 16, 16);
-    g.setColour(Style::paper); g.drawText(String(s + 1), x, 432, 16, 16, Justification::centred, false);
-    g.setColour(Style::ink);
-    g.drawText("carrier", x + 22, 432, 200, 16, Justification::centredLeft);
-    g.drawText("octave", x + 310, 432, 90, 16, Justification::centredLeft);
-    g.drawText("filter overtone", x, 492, 200, 16, Justification::centredLeft);
-    g.drawText("glide", x + 310, 492, 90, 16, Justification::centredLeft);
-    g.drawText("delay", x, 542, 76, 26, Justification::centredLeft);
-    g.drawText("ring mod", x, 568, 76, 26, Justification::centredLeft);
-    g.drawText("reverb", x, 594, 76, 26, Justification::centredLeft);
-    g.drawText("compressor", x, 626, 84, 24, Justification::centredLeft);
-
-    const auto &m = p_.meters(s);
-    const float fhz = m.filterHz.load();
-    const String info[] = {String(m.delaySeconds.load(), 2) + " s" + (m.clamped.load() ? " (longest)" : ""),
-                           "comp " + String(jmin(0.f, Decibels::gainToDecibels(m.comp.load())), 1) + " dB",
-                           fhz > 0.f ? "filter " + String(roundToInt(fhz)) + " Hz" : String("filter open")};
-    g.setFont(style_.text(12.f)); g.setColour(Style::grey);
-    for (int i = 0; i < 3; i++) g.drawText(info[i], x + i * 102, 700, 110, 16, Justification::centredLeft, false);
   }
 }
+void Routes::mouseDown(const MouseEvent &e) {
+  int i, c; if (!at(e.position, i, c)) return;
+  const int s = source(i), was = p_.routeOf(s); int to = route::kMix;
+  if (c >= 0) {
+    const int pair = c / 2; bool l = pair == route::pairOf(was) && route::left(was), r = pair == route::pairOf(was) && route::right(was);
+    (c & 1 ? r : l) = !(c & 1 ? r : l);                          // the other hole of the pair keeps its pin
+    to = l && r ? route::both(pair) : l ? route::single(2 * pair) : r ? route::single(2 * pair + 1) : (int)route::kOff;
+  }
+  p_.put(id::output(s), (float)to); step();
+}
+void Routes::mouseMove(const MouseEvent &e) { if (!at(e.position, overRow_, overHole_)) mouseExit(e); if (!box_) { const int s = source(jmax(0, overRow_)); panel_.overFrom = panel_.overTo = s == kBox ? -1 : s; } step(); }
+void Routes::mouseExit(const MouseEvent &) { overRow_ = -1; overHole_ = -2; if (!box_) panel_.overFrom = panel_.overTo = -1; step(); }
+String Routes::getTooltip() {
+  int i, c; if (!p_.words || !at(getMouseXYRelative().toFloat(), i, c)) return {};
+  const int s = source(i), want = p_.routeOf(s);
+  String t = who(s, true) + (want == route::kMix ? " is in the stereo mix on 1 + 2." : want == route::kOff ? " comes out nowhere." : " comes out of " + route::name(want) + ".");
+  if (p_.routeNow(s) != want) t << (p_.deviceChannels > 0 ? " The audio card does not have it, so it stays in the mix." : " No track listens there yet, so it stays in the mix.");
+  return t + " Click a hole to move it. Both holes of a pair: it comes out of both.";
+}
 
-// ------------------------------------------------------------------ MIDI mapping
-MapView::MapView(Processor &p, Style &st, MatrixView &m) : p_(p), style_(st), matrix_(m) {
-  for (auto *b : {&remove, &removeAll, &save, &load}) addAndMakeVisible(b);
-  remove.onClick = [this] {
-    if (picked.isEmpty()) { said = "Click a mapped control first."; repaint(); return; }
-    p_.unlinkMidi(picked); said = "Removed."; repaint();
+// ------------------------------------------------------------------ the Blippoo
+BlipBox::BlipBox(Panel &p) : Button("Blippoo"), panel_(p) { onClick = [this] { panel_.openBlip(); }; }
+void BlipBox::step() { const uint32_t s = panel_.p.blipBits() | (uint32_t)panel_.p.blipOn() << 16 | (uint32_t)panel_.blip << 17; if (s != was_) { was_ = s; repaint(); } }
+void BlipBox::paintButton(Graphics &g, bool over, bool) {
+  const bool on = panel_.p.blipOn(); const uint32_t bits = panel_.p.blipBits();
+  g.setColour(line); if (over && !panel_.blip) { g.setColour(line.withAlpha(.2f)); g.fillAll(); g.setColour(line); }
+  g.drawRect(getLocalBounds().toFloat(), panel_.blip ? 2.6f : 1.2f);
+  for (int i = 0; i < 16; i++) { const float r = on && (bits >> i & 1u) ? 2.4f : on ? 1.f : .6f; g.fillEllipse(Rectangle<float>(2 * r, 2 * r).withCentre({8.f + 6.f * (float)(i % 4), 8.f + 6.f * (float)(i / 4)})); }
+}
+ScaleView::ScaleView(Processor &p) : Button("scale"), p_(p) {
+  onClick = [this] {
+    PopupMenu m; const int now = (int)p_.get("blipscale");
+    for (int i = 0; i < rfp::kScaleCount; i++) {
+      if (i == 1) m.addSectionHeader("equal"); if (i == 5) m.addSectionHeader("just intonation"); if (i == 8) m.addSectionHeader("chinese");
+      m.addItem(rfp::kScales[i].name, true, i == now, [this, i] { p_.put("blipscale", (float)i); });
+    }
+    m.setLookAndFeel(&getLookAndFeel()); m.showMenuAsync(PopupMenu::Options().withTargetComponent(this));
   };
-  removeAll.onClick = [this] {
-    if (sure_ == 0) { sure_ = 90; removeAll.setButtonText("sure?"); return; }
-    sure_ = 0; removeAll.setButtonText("remove all"); p_.setMidiLinks({}); said = "All mappings removed."; repaint();
-  };
-  const auto start = File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("recursive-feedback-midi.json");
-  save.onClick = [this, start] {
-    chooser_ = std::make_unique<FileChooser>("Save the MIDI mapping", start, "*.json");
-    chooser_->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting, [this](const FileChooser &c) {
-      const auto f = c.getResult(); if (f == File()) return;
-      said = f.replaceWithText(p_.midiMapText()) ? "Saved as " + f.getFileName() + "." : String("That file could not be written."); repaint();
-    });
-  };
-  load.onClick = [this, start] {
-    chooser_ = std::make_unique<FileChooser>("Load a MIDI mapping", start, "*.json");
-    chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this](const FileChooser &c) {
-      const auto f = c.getResult(); if (f == File()) return;
-      said = p_.setMidiMapText(f.loadFileAsString()) ? "Loaded " + String((int)p_.midiLinks().size()) + " mappings." : String("That is not a mapping file."); repaint();
-    });
-  };
+}
+void ScaleView::paintButton(Graphics &g, bool over, bool) {
+  const auto &s = rfp::kScales[jlimit(0, rfp::kScaleCount - 1, was_)];
+  if (over) g.fillAll(line.withAlpha(.2f));
+  g.setColour(line); g.drawRect(getLocalBounds().toFloat(), 1.2f);
+  if (s.n == 0) { g.drawLine(10, 21, 154, 7, 1.2f); return; }
+  for (int i = 0; i <= s.n; i++) { const float c = i < s.n ? s.cents[i] : 1200.f, x = 10 + c * .12f; const bool root = i == 0 || i == s.n; g.drawLine(x, root ? 5.f : 10.f, x, 23, root ? 3.f : 1.4f); }
+}
+
+void Levels::paint(Graphics &g) {
+  if (!p_.stand) return;
+  g.setColour(line);
+  g.drawRect(0.f, 9.f, 60.f, 6.f, 1.f); g.fillRect(0.f, 9.f, 60.f * jmin(1.f, p_.stand->level(-1)), 6.f);
+  const int n = jlimit(1, kChannels, p_.deviceChannels.load()); const float w = jmin(7.f, 60.f / (float)n);
+  for (int c = 0; c < n; c++) { const float x = (w + (n > 8 ? 0.f : 1.f)) * (float)c, h = 24.f * jmin(1.f, p_.stand->level(c)); g.drawRect(x, 30.f, w, 24.f, 1.f); g.fillRect(x, 54.f - h, w, h); }
+}
+
+// ------------------------------------------------------------------ mapping MIDI
+MapView::MapView(Panel &p) : remove("remove", "", [this] {
+      if (picked.isEmpty()) said = "Click a mapped control first."; else { p_.unlinkMidi(picked); said = "Removed."; } repaint(); }),
+    removeAll("remove all", "", [this] {
+      if (sure_ == 0) { sure_ = 90; } else { sure_ = 0; p_.setMidiLinks({}); said = "All mappings removed."; } removeAll.step(); repaint(); }),
+    save("save file", "", [this] {
+      chooser_ = std::make_unique<FileChooser>("Save the MIDI mapping", File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("recursive-feedback-midi.json"), "*.json");
+      chooser_->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting, [this](const FileChooser &c) {
+        if (c.getResult() != File()) { said = c.getResult().replaceWithText(p_.midiMapText()) ? "Saved." : "The file could not be written."; repaint(); } }); }),
+    load("load file", "", [this] {
+      chooser_ = std::make_unique<FileChooser>("Load a MIDI mapping", File::getSpecialLocation(File::userDocumentsDirectory), "*.json");
+      chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this](const FileChooser &c) {
+        if (c.getResult() != File()) { said = p_.setMidiMapText(c.getResult().loadFileAsString()) ? "Loaded " + String(p_.midiLinks().size()) + " mappings." : "That is not a mapping file."; repaint(); } }); }),
+    panel_(p), p_(p.p) {
+  int x = 400; for (auto *b : {&remove, &removeAll, &save, &load}) { b->always = true; const int w = 18 + 7 * b->getName().length(); b->setBounds(x, 578, w, 20); x += w + 6; b->setWantsKeyboardFocus(false); addAndMakeVisible(b); }
+  removeAll.label = [this] { return sure_ ? String("sure?") : String("remove all"); };
+  setVisible(false);
 }
 MapView::~MapView() { p_.learning = false; }
-void MapView::show(bool on) {
-  picked = {}; p_.learning = false; seen_ = p_.lastMidi();
-  said = "Click a control, then move a knob or hit a pad.";
-  setVisible(on); if (on) toFront(false);
-}
-void MapView::resized() {
-  int x = 40; for (auto *b : {&remove, &removeAll, &save, &load}) { b->setBounds(x, 62, 84, 24); x += 92; }
-}
-// Only what can be seen can be mapped, so per-loop controls are those of the pair that is open.
-std::vector<std::pair<String, Rectangle<int>>> MapView::spots() const {
-  std::vector<std::pair<String, Rectangle<int>>> all;
-  if (auto *parent = getParentComponent())
-    for (auto *c : parent->getChildren()) if (c->isVisible() && c->getProperties().contains("mid")) all.push_back({c->getProperties()["mid"].toString(), c->getBounds()});
-  return all;
-}
-String MapView::under(Point<int> at) const {
-  for (auto &[pid, r] : spots()) if (r.contains(at)) return pid;
-  int f, t;
-  if (matrix_.getBounds().contains(at) && matrix_.at((at - matrix_.getPosition()).toFloat(), f, t)) return "pin" + String(f + 1) + String(t + 1);
-  return {};
-}
-bool MapView::hitTest(int x, int y) {
-  if (Rectangle<int>(36, 20, 600, 70).contains(x, y) || matrix_.getBounds().contains(x, y)) return true;
-  return under({x, y}).isNotEmpty();
-}
-void MapView::pick(const String &pid) {
-  picked = pid; p_.learning = pid.isNotEmpty(); seen_ = p_.lastMidi();
-  said = pid.isEmpty() ? "Click a control, then move a knob or hit a pad." : "Now move a knob or hit a pad.";
-  for (auto &m : p_.midiLinks()) if (m.id == pid) said = label(m) + ", channel " + String(m.channel) + ". Move another knob to change it.";
-  repaint();
-}
-void MapView::mouseDown(const MouseEvent &e) { const auto pid = under(e.getPosition()); if (pid.isNotEmpty()) pick(pid == picked ? String() : pid); }
-String MapView::label(const MidiLink &m) {
-  return m.note ? MidiMessage::getMidiNoteName(m.number, true, true, 3) : "cc " + String(m.number);   // C3 = 60, as in Live
-}
+String MapView::label(const MidiLink &m) { return m.note ? String(kNotes[m.number % 12]) + String(m.number / 12 - 2) : "cc " + String(m.number); }   // C3 = 60, as in Live
+void MapView::show(bool v) { setVisible(v); picked = {}; seen_ = p_.lastMidi(); p_.learning = v; said = "Click a control, then move a knob or hit a pad."; if (v) toFront(false); repaint(); }
 void MapView::step() {
   if (!isVisible()) return;
-  if (sure_ > 0 && --sure_ == 0) removeAll.setButtonText("remove all");
-  const auto e = p_.lastMidi();
+  if (sure_ > 0 && --sure_ == 0) removeAll.step();
+  const uint32_t e = p_.lastMidi();
   if (e == seen_) return;
   seen_ = e;
   const MidiLink m{picked, Processor::eventIsNote(e), Processor::eventChannel(e), Processor::eventNumber(e)};
-  said = label(m) + ", channel " + String(m.channel);
-  if (picked.isNotEmpty()) { p_.linkMidi(picked, e); said << " is mapped."; } else said << ". Click a control to map it.";
+  if (picked.isNotEmpty()) p_.linkMidi(picked, e);
+  said = label(m) + ", channel " + String(m.channel) + (picked.isNotEmpty() ? " is mapped." : ". Click a control to map it."); repaint();
+}
+String MapView::under(Point<int> at) const { return panel_.midiAt(at); }
+bool MapView::hitTest(int x, int y) {
+  for (auto *b : {&remove, &removeAll, &save, &load}) if (b->getBounds().contains(x, y)) return true;
+  return under({x, y}).isNotEmpty();                             // the loops, "?" and the button itself still work
+}
+void MapView::mouseDown(const MouseEvent &e) {
+  const String at = under(e.getPosition()); picked = at == picked ? String() : at; said = "Click a control, then move a knob or hit a pad.";
+  if (picked.isNotEmpty()) { said = "Now move a knob or hit a pad."; for (auto &m : p_.midiLinks()) if (m.id == picked) said = label(m) + ", channel " + String(m.channel) + ". Move another knob to change it."; }
   repaint();
 }
 void MapView::paint(Graphics &g) {
-  g.setColour(Colour(0xffdcddde)); g.fillRect(36, 20, 600, 72);
-  g.setColour(Style::ink); g.setFont(style_.bold(14.f)); g.drawText(said, 40, 30, 590, 22, Justification::centredLeft);
+  g.setColour(line); g.setFont(look::font()); g.drawText(said, 400, 556, 430, 18, Justification::centredLeft, true);
   const auto links = p_.midiLinks();
-  auto mark = [&](const String &pid, Rectangle<float> r, bool always) {
+  for (auto &[pid, r] : panel_.spots()) {
     const MidiLink *m = nullptr; for (auto &x : links) if (x.id == pid) m = &x;
-    const bool on = pid == picked;
-    if (!always && !m && !on) return;
-    g.setColour(Style::ochre.withAlpha(on ? 0.45f : 0.12f)); g.fillRect(r);
-    g.setColour(Style::ochre); g.drawRect(r, on ? 3.f : 1.f);
-    if (!m) return;
-    const auto t = label(*m);
-    g.setFont(style_.bold(10.f));
-    auto box = Rectangle<float>(6.f + 6.f * (float)t.length(), 13.f).withRightX(r.getRight() + 3.f).withY(r.getY() - 4.f);
-    g.setColour(Style::ink); g.fillRect(box); g.setColour(Style::paper); g.drawText(t, box, Justification::centred, false);
-  };
-  for (auto &[pid, r] : spots()) mark(pid, r.toFloat().expanded(1.f), true);
-  for (int f = 0; f < p_.loops(); f++) for (int t = 0; t < p_.loops(); t++) if (f != t)
-    mark("pin" + String(f + 1) + String(t + 1), matrix_.cell(f, t) + matrix_.getPosition().toFloat(), false);
+    const bool pin = pid.startsWith("pin"), pick = pid == picked; if (pin && !m && !pick) continue;
+    const auto q = pin ? r : r.expanded(3.f);
+    if (pick) { g.setColour(line.withAlpha(.25f)); g.fillRect(q); g.setColour(line); g.drawRect(q, 2.4f); }
+    else { Path p; p.addRectangle(q); const float dash[] = {3.f, 3.f}; PathStrokeType(1.2f).createDashedStroke(p, Path(p), dash, 2); g.setColour(line); g.fillPath(p); }
+    if (!m) continue;
+    const String t = label(*m); const auto tag = Rectangle<float>(8.f + 6.1f * (float)t.length(), 14.f).withPosition(q.getRight() + 7.f - (8.f + 6.1f * (float)t.length()), q.getY() - 7.f);
+    g.setColour(pick ? line : ground); g.fillRect(tag); g.setColour(line); g.drawRect(tag, 1.2f); g.setColour(pick ? ground : line); g.setFont(look::font(10.f)); g.drawText(t, tag, Justification::centred, false);
+  }
 }
 
-// ------------------------------------------------------------------ window
-Editor::Editor(Processor &p) : AudioProcessorEditor(p), p_(p), panel_(p, style_) {
-  setLookAndFeel(&style_);
+// ------------------------------------------------------------------ the panel
+template <class T> T &Panel::add(T *t, int x, int y, int w, int h, std::function<bool()> shown, const String &midi, const String &hint) {
+  items_.emplace_back(t); t->comp = t; t->shown = std::move(shown); t->hint = hint;
+  if (midi.isNotEmpty()) t->midi = [midi] { return midi; };
+  t->setBounds(x, y, w, h); t->setWantsKeyboardFocus(false); addChildComponent(t);
+  return *t;
+}
+Word &Panel::word(int x, int y, int w, std::function<String()> t, std::function<bool()> shown, Justification j, float points) {
+  auto on = [this, shown] { return p.words && (!shown || shown()); };
+  return add(new Word(std::move(t), j, points), x, y, w, 36, on);
+}
+Word &Panel::word(int x, int y, const String &t, std::function<bool()> shown, int w) {
+  return word(x, y, w ? w : 10 + 8 * t.length(), [t] { return t; }, std::move(shown), w ? Justification::horizontallyCentred : Justification::left);
+}
+Turn &Panel::turn(const String &pid, const String &title, Slider::SliderStyle s, int x, int y, int w, int h, std::function<bool()> shown, const String &hint) {
+  auto &t = add(new Turn(p, title, s), x, y, w, h, std::move(shown), pid, hint); t.to(pid); return t;
+}
+static String speed(float v) { const float f = rfp::Blippoo::hz(v); return f < 10 ? String(f, 1) + " Hz" : f < 1000 ? String(roundToInt(f)) + " Hz" : String(f / 1000, 1) + " kHz"; }
+
+Panel::Panel(Processor &q) : p(q), map(*this) {
+  setOpaque(true);
+  const auto centre = Justification::horizontallyCentred, left = Justification::left;
+  using If = std::function<bool()>;
+  const If pins = [this] { return !routes; }, outs = [this] { return routes; }, loopOpen = [this] { return loop >= 0; }, blipOpen = [this] { return blip; };
+  const If app = [this] { return p.stand != nullptr; }, bench = [this] { return p.words; }, benchApp = [this] { return p.words && p.stand; }, benchHost = [this] { return p.words && !p.stand; };
+  const int RX = 700;
+
+  word(40, 14, 300, [] { return String("recursive feedback"); }, {}, left, 15.f);
+  // ---- the board
+  board_ = &add(new Board(*this), RX, 40, 300, 300, pins);
+  out_ = &add(new Routes(*this, false), RX, 40, 300, 300, outs);
+  word(RX, 14, "rows act on columns", pins);
+  word(RX, 14, "where each loop comes out", outs);
+  word(RX + 190, 14, 110, [this] { const int v = board_->heldPercent(); return v < 0 ? String() : String(v) + " %"; }, pins, Justification::right);
+  for (int i = 0; i < kNodes; i++) {
+    auto name = [i] { return i == kBox ? String("b") : String(i + 1); };
+    auto &r = word(RX - 16, 0, 14, name, [this, i] { return i < p.loops() || (i == kBox && p.blipOn()); });
+    r.setComponentID("row" + String(i));
+    auto &c = word(RX, 342, 14, name, [this, i, pins] { return pins() && (i < p.loops() || (i == kBox && p.blipOn())); });
+    c.setComponentID("col" + String(i));
+  }
+  for (int c = -1; c < kChannels; c++) word(RX, 342, 30, [c] { return c < 0 ? String("mix") : String(c + 1); }, [this, c] { return routes && c < 2 * out_->pairs(); }, centre, 10.f).setComponentID("out" + String(c));
+  add(new Push("clear pins", "clear", [this] { p.clearPins(); }), 1009, 40, 22, 22, pins, "clearpins", "Pull out every pin. Press again to put them back.");
+  word(1000, 64, 40, [] { return String("clear\npins"); }, pins, centre);
+  add(new Push("outputs", "out", [this] { showRoutes(!routes); }, [this] { return routes; }), 1009, 108, 22, 22, {}, {}, "Where each loop and the Blippoo come out. Press again for the pins.");
+  word(1000, 132, 40, [] { return String("out"); }, {}, centre);
+  { auto &c = add(new Cells("kind of pin", kinds(), [this] { return p.brush - 1; }, [this](int i) { p.brush = i + 1; }), RX, 364, 300, 26, pins, "brush", "Pick a kind of pin, then push it into a hole. Click a pin to pull it out, drag it up or down to change its strength."); c.pins = true; }
+  for (int i = 0; i < 6; i++) word(RX + i * 50, 391, kinds()[i], pins, 50);
+  const StringArray patches{"ring", "pairs", "all", "own"};
+  add(new Cells("patch", patches, [this] { return (int)p.get(id::patch); }, [this](int i) { p.choosePatch(i); }, patches), RX, 414, 300, 26, pins, id::patch, "Ring: each loop acts on the next. Pairs: 1 and 2, 3 and 4. All: everyone on everyone. Own: what you painted.");
+  for (int i = 0; i < 4; i++) word(RX + i * 75, 441, patches[i], pins, 75);
+  auto way = [this] { bool m = true, a = true, b = true; for (int s = 0; s < p.loops(); s++) { const int r = p.routeOf(s); m = m && r == route::kMix; a = a && r == route::single(s); b = b && r == route::both(s); } return m ? 0 : a ? 1 : b ? 2 : -1; };
+  add(new Cells("ready-made outputs", {"mix", "one each", "pair each"}, way, [this](int i) { p.routeAll(i); }, {"mix", "each", "each2"}), RX, 364, 300, 26, outs, {}, "Mix: all loops spread over 1 + 2. One each: loop 1 on output 1, loop 2 on output 2, and so on. Pair each: loop 1 on 1 + 2, loop 2 on 3 + 4, and so on. The Blippoo gets the next free pair.");
+  for (int i = 0; i < 3; i++) word(RX + i * 100, 391, StringArray{"mix", "one each", "pair each"}[i], outs, 100);
+
+  // ---- three knobs and three faders
+  auto knob = [&](const String &pid, const String &name, int x, int y, std::function<bool()> shown, std::function<String(float)> say, const String &hint) {
+    turn(pid, name, Slider::RotaryVerticalDrag, x, y + 8, 56, 56, shown, hint);
+    word(x + 28 - 46, y + 75, 92, [this, name, pid, say] { return name + "\n" + say(p.get(pid)); }, shown, centre);
+  };
+  knob(id::cross, "cross", RX, 466, {}, pct, "How strongly the loops act on each other. Drag up and down; double-click to reset.");
+  knob(id::character, "character", RX + 68, 466, {}, [](float v) { return String(v < .34f ? "slow" : v < .67f ? "between" : "fast"); }, "Slow: swells push neighbours down and drift their pitch. Fast: loops modulate each other at audio speed.");
+  knob(id::restless, "restless", RX + 136, 466, {}, [](float v) { return v < .01f ? String("off") : pct(v); }, "Loops that have settled move on: a new pitch, a new length. And they slowly ride each other's ring mod and reverb. At zero they stay as you set them.");
+  struct F { const String pid; const char *name, *hint; };
+  int i = 0;
+  for (auto &f : {F{id::mix, "mix", "Dry input against the loops. Both are full in the middle. The input is only heard on outputs 1 + 2."}, F{id::gain, "gain", "How much comes back round the loops. Low dies away, high keeps going."}, F{id::feed, "feed", "How much of the input goes into the loops."}}) {
+    const int x = RX + 206 + 36 * i++;
+    turn(f.pid, f.name, Slider::LinearVertical, x + 5, 462, 20, 78, {}, f.hint);
+    word(x - 5, 541, 40, [this, f] { const float v = p.get(f.pid); return String(f.name) + "\n" + (f.pid == id::gain ? "x" + String(v * rf::kMaxGain, 1) : pct(v)); }, {}, centre);
+  }
+
+  // ---- the loops, and the row under them
+  for (int s = 0; s < rfp::kMaxLoops; s++) views_.push_back(&add(new LoopView(*this, s), 40, 40, 10, 10, [this, s] { return s < p.loops(); }, {}, "Each square is one trip through the delay, newest in the middle. Click for this loop's controls."));
+  auto &go = add(new Push("play", "", [this] { if (p.stand) p.stand->play(!p.stand->playing()); }), 40, 560, 34, 34, app, "play"); go.picture = [this] { return p.stand && p.stand->playing() ? "stop" : "play"; };
+  word(40, 596, "play", app);
+  struct Count : Component, SettableTooltipClient, Item {        // eight little squares
+    Processor &p; int was = 0; explicit Count(Processor &x) : p(x) { setTitle("number of loops"); }
+    void step() override { if (p.loops() != was) { was = p.loops(); repaint(); } }
+    void paint(Graphics &g) override { g.setColour(line); for (int i = 0; i < 8; i++) { const Rectangle<float> r((float)i * 22.f, 9.f, 16.f, 16.f); g.drawRect(r, 1.2f); if (i < p.loops()) g.fillRect(r); } }
+    void mouseDown(const MouseEvent &e) override { p.put(id::loops, (float)jlimit(0, 6, e.x / 22 - 1)); step(); }
+  };
+  add(new Count(p), 94, 560, 170, 34, {}, id::loops, "How many loops, 2 to 8."); word(94, 596, "loops");
+  add(new Push("clear all loops", "clear", [this] { p.clearLoops(); }), 282, 560, 34, 34, {}, "clearloops", "Empties every loop at once. The settings stay."); word(282, 596, "clear");
+  add(new BlipBox(*this), 340, 560, 34, 34, {}, {}, "A chaotic little instrument after Rob Hordijk. The dots are its sixteen bits. Click for its knobs."); word(340, 596, "blippoo");
+  add(new Push("MIDI mapping", "midi", [this] { mapMidi(!mapping); }, [this] { return mapping; }), 860, 576, 34, 34, {}, {}, "Map knobs and pads of a MIDI controller. Click a control, then move a knob. Mappings are kept, and can be saved to a file."); word(826, 586, "midi");
+  { auto &b = add(new Push("?", "", [this] { showWords(!p.words); }, [this] { return p.words; }), 966, 576, 34, 34); b.always = true; } word(916, 586, "words");
+
+  // ---- the open loop's controls
+  auto L = [this](const String &k) { return id::of(jmax(0, loop), k); };
+  auto cells = [&](const char *name, StringArray names, const String &k, int x, int y, int w, std::function<int()> get, std::function<void(int)> set, const String &hint) -> Cells & {
+    auto &c = add(new Cells(name, std::move(names), std::move(get), std::move(set)), x, y, w, 28, loopOpen, {}, hint); c.midi = [L, k] { return L(k); }; return c; };
+  auto get = [this, L](const String &k) { return [this, L, k] { return (int)p.get(L(k)); }; };
+  auto set = [this, L](const String &k) { return [this, L, k](int v) { p.put(L(k), (float)v); }; };
+  cells("carrier", notes(), id::note, 40, 644, 300, [this] { return p.shownNote(jmax(0, loop)); }, [this](int v) { p.choosePitch(loop, v, p.shownOctave(loop)); }, "Pitch of the ring modulator's carrier. MIDI notes set it too.").piano = true; word(40, 626, "carrier", loopOpen);
+  cells("octave", {"-12", "0", "+12"}, id::octave, 350, 644, 90, [this] { return p.shownOctave(jmax(0, loop)) + 1; }, [this](int v) { p.choosePitch(loop, p.shownNote(loop), v - 1); }, "The carrier an octave down or up."); word(350, 626, "octave", loopOpen);
+  StringArray tones{"open"}; for (int n = 1; n <= 12; n++) tones.add(String(n));
+  cells("filter overtone", tones, id::overtone, 40, 700, 300, get(id::overtone), set(id::overtone), "A resonant filter in the loop, tuned to an overtone of the carrier. The first cell is open: no filter.").firstWidth = 42.f; word(40, 682, "filter overtone", loopOpen);
+  cells("glide", {"2s", "20s", "60s"}, id::glide, 350, 700, 90, get(id::glide), set(id::glide), "How slowly the filter moves."); word(350, 682, "glide", loopOpen);
+  i = 0;
+  for (auto &f : {F{id::delay, "delay", "Time round the loop, in beats."}, F{id::ring, "ring mod", "0 % is a plain echo, 100 % is full ring modulation on every trip."}, F{id::reverb, "reverb", "Reverb inside the loop."}}) {
+    const int y = 638 + 36 * i;
+    auto &t = turn(id::of(0, f.pid), f.name, Slider::LinearHorizontal, 480, y, i ? 260 : 216, 20, loopOpen, f.hint); t.midi = [L, k = f.pid] { return L(k); };
+    loopTurns_.push_back({&t, f.pid});
+    word(480, y - 13, 250, [this, L, f] { return String(f.name) + "  " + p.params.getParameter(L(f.pid))->getCurrentValueAsText(); }, loopOpen);
+    i++;
+  }
+  add(new Push("keep the pitch when the delay time changes", "fade", [this] { p.put(id::fade, p.get(id::fade) > .5f ? 0.f : 1.f); }, [this] { return p.get(id::fade) > .5f; }), 704, 633, 36, 24, loopOpen, id::fade, "For all loops. Off: a new delay time slides in like tape, and the pitch bends. On: it fades over, and the pitch stays.");
+  word(744, 638, 40, [this] { return String(p.get(id::fade) > .5f ? "fade" : "tape"); }, loopOpen);
+  cells("compressor", {"light", "med", "hard", "max"}, id::comp, 780, 644, 220, get(id::comp), set(id::comp), "Keeps the loop from running away."); word(780, 626, "compressor", loopOpen);
+  struct B { const char *name, *pic; const String pid; bool toggles; const char *hint; };
+  i = 0;
+  for (auto &b : {B{"loop", "loop", id::on, true, "Off: the loop dies away and goes silent."}, B{"input", "input", id::input, true, "Off: nothing new goes in, the loop plays on by itself."}, B{"retune", "retune", id::retune, false, "Move the carrier to a new random pitch."}, B{"clear", "clear", id::clear, false, "Silence this loop."}}) {
+    auto &q2 = add(new Push(b.name, b.pic, [this, L, b] { b.toggles ? p.put(L(b.pid), p.get(L(b.pid)) > .5f ? 0.f : 1.f) : p.press(L(b.pid)); }, [this, L, b] { return b.toggles && p.get(L(b.pid)) > .5f; }), 780 + i * 58, 700, 46, 28, loopOpen, {}, b.hint);
+    q2.midi = [L, k = b.pid] { return L(k); }; word(780 + i * 58, 730, b.name, loopOpen, 46); i++;
+  }
+  word(40, 732, 720, [this] {
+    if (loop < 0) return String(); const auto &m = p.meters(loop); const float f = m.filterHz;
+    return "loop " + String(loop + 1) + "   " + String(roundToInt(m.hz.load())) + " Hz   " + String(m.delaySeconds.load(), 2) + " s" + (m.clamped ? " (longest)" : "") + "   comp " + String(jmin(0.0, 20 * std::log10((double)jmax(1e-4f, m.comp.load()))), 1) + " dB   "
+      + (f > 0 ? "filter " + String(roundToInt(f)) + " Hz" : String("filter open")) + "   out " + route::name(p.routeNow(loop)); }, loopOpen);
+
+  // ---- the Blippoo's controls
+  struct K { const char *name, *pid; std::function<String(float)> say; const char *hint; };
+  const K blips[] = {{"rate 1", "rate1", speed, "The first oscillator. Slow makes clicks, fast makes tones."}, {"rate 2", "rate2", speed, "The second oscillator. The two disturb each other."},
+    {"chaos", "chaos", pct, "How far the rungler bends both oscillators and the pitches."},
+    {"lock", "lock", [](float v) { return v < .01f ? String("open") : v > .985f ? String("locked") : pct(v); }, "Open: always new. Turned up: the pattern repeats and changes slowly. Locked: the same eight steps for ever."},
+    {"body", "body", [](float v) { return String(v < .3f ? "click" : v < .55f ? "ring" : "blippoo"); }, "From dry clicks, through ringing ones, to the filters of the Blippoo Box."},
+    {"pitch", "pitch", [](float v) { const float f = 120.f * std::pow(2.f, 6.f * v); return f < 1000 ? String(roundToInt(f)) + " Hz" : String(f / 1000, 1) + " kHz"; }, "Where the clicks and filters sit."},
+    {"gate", "gate", [](float v) { return String(v < .005f ? "off" : v < .35f ? "pluck" : v < .7f ? "drop" : "long"); }, "A low pass gate, West Coast style. Each click strikes a note that gets darker as it dies away. Turn it up for longer notes."},
+    {"pins", "pins", [](float v) { return String(v < .01f ? "still" : v <= .5f ? "in, out" : "wander"); }, "The rungler plays the pin board. Half way: pins jump out and back in. Full: they also move to other loops. Needs some cross."},
+    {"level", "level", pct, "How loud it is, and how much its pins send."},
+    {"root", "root", [this](float v) { return p.get("blipscale") > .5f ? String(kNotes[(int)v]) : String("-"); }, "The home note of the scale."}};
+  i = 0; for (auto &k : blips) knob(id::blip + k.pid, k.name, 40 + 74 * i++, 632, blipOpen, k.say, k.hint);
+  add(new Routes(*this, true), 780, 644, 220, 28, blipOpen, id::output(kBox));
+  word(780, 626, 220, [this] { const int want = p.routeOf(kBox), now = p.routeNow(kBox); return "output  " + route::name(now) + (now != want ? "  (not " + route::name(want) + " yet)" : String()); }, blipOpen);
+  word(780, 674, "mix", blipOpen);
+  add(new Push("Blippoo on or off", "power", [this] { p.put("blipon", p.blipOn() ? 0.f : 1.f); }, [this] { return p.blipOn(); }), 780, 700, 46, 28, blipOpen, "blipon", "Off: silent, and it lets go of the pins."); word(780, 730, "on", blipOpen, 46);
+  add(new ScaleView(p), 836, 700, 164, 28, blipOpen, "blipscale", "The notes the Blippoo may play. Free: any pitch.");
+  word(836, 730, 164, [this] { return String(rfp::kScales[jlimit(0, rfp::kScaleCount - 1, (int)p.get("blipscale"))].name); }, blipOpen, centre);
+
+  // ---- the bench under the line: only with the words
+  auto two = [this](const String &pid) { return [this, pid] { return (int)p.get(pid); }; };
+  auto put = [this](const String &pid) { return [this, pid](int v) { p.put(pid, (float)v); }; };
+  auto act = [&](const String &name, int x, int y, int w, std::function<void()> f, std::function<bool()> shown, const String &hint, const String &midi = {}) -> Push & { return add(new Push(name, "", std::move(f)), x, y, w, 24, std::move(shown), midi, hint); };
+  auto &src = act("sound in", 120, 786, 220, [this] { auto m = p.stand->sourceMenu(); m.setLookAndFeel(&getLookAndFeel()); m.showMenuAsync(PopupMenu::Options()); }, benchApp, "What goes into the loops: a test sound, an audio file, or the inputs of the audio card. You can also drop a file on the window."); src.label = [this] { return p.stand ? p.stand->source() : String(); };
+  auto &dst = act("sound out", 120, 816, 220, [this] { p.stand->settings(); }, benchApp, "Choose the audio card, its outputs, and MIDI."); dst.label = [this] { return p.stand ? p.stand->device() : String(); };
+  word(40, 790, "sound in", benchApp); word(40, 820, "sound out", benchApp); add(new Levels(p), 350, 786, 72, 56, benchApp);
+  word(40, 790, "tempo", benchHost); add(new Cells("tempo", {"own", "Live"}, two(id::sync), put(id::sync)), 120, 786, 220, 24, benchHost, id::sync, "Live: delay times follow the tempo of the set.");
+  word(40, 850, "notes"); add(new Cells("MIDI notes", {"all loops", "channel = loop"}, two(id::midi), put(id::midi)), 120, 846, 290, 24, bench, id::midi, "MIDI notes play the carriers: of every loop, or channel 1 of loop 1, channel 2 of loop 2, and so on.");
+  add(new Cells("input", {"stereo in", "mono in"}, two(id::mono), put(id::mono)), 440, 786, 170, 24, bench, id::mono, "Mono: every loop gets left and right mixed together. Stereo: odd loops get left, even loops right.");
+  word(440, 820, 84, [this] { return "tempo " + (p.synced ? String(p.bpmNow.load(), 0) : String(p.get(id::bpm), 0)); }); turn(id::bpm, "tempo", Slider::LinearHorizontal, 520, 818, 90, 20, bench, "Delay times are counted in beats of this tempo, unless they follow the host.");
+  auto &rec = act("record", 440, 846, 80, [this] { p.stand->record(); }, benchApp, "Records what comes out into a WAV file in your Music folder, one channel for each output in use.", "record"); rec.label = [this] { return p.stand && p.stand->recording() ? "stop" : "record"; };
+  act("start over", 524, 846, 86, [this] { p.startOver(); note_ = "Back to the starting settings."; }, bench, "Puts every setting back.");
+  act("inputs off", 40, 886, 134, [this] { for (int s = 0; s < rfp::kMaxLoops; s++) p.put(id::of(s, id::input), 0); }, bench, "The loops play on by themselves.");
+  act("inputs on", 184, 886, 134, [this] { for (int s = 0; s < rfp::kMaxLoops; s++) p.put(id::of(s, id::input), 1); }, bench, {});
+  act("copy settings", 328, 886, 120, [this] { SystemClipboard::copyTextToClipboard(p.settingsText()); note_ = "Copied. Paste it into another copy of this, or keep the text as a preset."; }, bench, "Copies every setting as text. The browser version reads it too.");
+  act("paste settings", 452, 886, 158, [this] { note_ = p.setSettingsText(SystemClipboard::getTextFromClipboard()) ? "Settings loaded." : "There is no settings text on the clipboard. Use copy settings here or in the browser version first."; }, bench, "Takes settings copied here or in the browser version.");
+  i = 0;
+  static const char *help[] = {"How far a swelling loop pushes the others down.", "Semitones the pitch drifts when character is slow.", "How deep the pitch is modulated when character is fast.", "How far a time pin bends the delay.", "How loud a feed pin is.", "Seconds until a loop that stays loud lets go of the others."};
+  for (auto &t : kTune) {
+    const int x = 650 + (i % 2) * 184, y = 784 + (i / 2) * 42; const String pid = String("tune.") + t.id;
+    word(x, y, 170, [this, pid, n = String(t.name)] { return n + "  " + String(p.get(pid), 2); }); turn(pid, t.name, Slider::LinearHorizontal, x, y + 15, 166, 20, bench, help[i]); i++;
+  }
+  word(40, 936, 960, [this] { return sayNow(); });
+  map.setBounds(0, 0, W, HWords); addChildComponent(map);
+  step(); showWords(p.words);
+}
+Panel::~Panel() { p.learning = false; }
+
+String Panel::sayNow() const {
+  StringArray lost; String where;
+  for (int s = 0; s < kNodes; s++) if ((s < p.loops() || (s == kBox && p.blipOn())) && p.routeNow(s) != p.routeOf(s)) { lost.add(who(s)); where = route::name(p.routeOf(s)); }
+  if (lost.size()) {
+    const String t = lost.size() > 1 ? String(lost.size()) + " of them wait for outputs" : lost[0] + " waits for output " + where;
+    return p.deviceChannels > 0 ? t + " that this audio card does not have. Until then: in the mix." : t + " that no track listens to yet. Until then: in the mix.";
+  }
+  return note_.isNotEmpty() ? note_ : p.stand ? p.stand->say() : String();
+}
+void Panel::paint(Graphics &g) {
+  g.fillAll(ground); g.setColour(line);
+  if (p.words) g.fillRect(0.f, (float)H - .6f, (float)W, 1.2f);
+}
+// Puts the loops, the numbers beside the board and everything that can hide where it belongs.
+void Panel::place() {
+  const int n = p.loops(); static const int across[] = {0, 0, 2, 3, 2, 3, 3, 4, 4};
+  const int cols = across[n], rows = (n + cols - 1) / cols, gap = 20, size = jmin((600 - gap * (cols - 1)) / cols, (498 - gap * (rows - 1)) / rows), w = cols * size + (cols - 1) * gap, h = rows * size + (rows - 1) * gap;
+  for (int s = 0; s < n; s++) views_[(size_t)s]->setBounds(40 + (600 - w) / 2 + (s % cols) * (size + gap), 40 + (498 - h) / 2 + (s / cols) * (size + gap), size, size);
+  for (auto &it : items_) {
+    const String cid = it->comp->getComponentID(); const int k = cid.substring(3).getIntValue();
+    const float step = 300.f / (float)board_->size(), at = step * ((float)(k == kBox ? n : k) + .5f);
+    if (cid.startsWith("row")) it->comp->setTopLeftPosition(684, roundToInt(40 + at - 8));
+    if (cid.startsWith("col")) it->comp->setTopLeftPosition(roundToInt(700 + at - 4), 342);
+    if (cid.startsWith("out")) it->comp->setTopLeftPosition(roundToInt(700 + out_->hole(0, k).x - 15), 342);
+  }
+}
+void Panel::step() {
+  if (loop >= p.loops()) loop = -1;
+  String now; for (int x : {p.loops(), (int)p.blipOn(), (int)p.words, loop, (int)blip, (int)routes, (int)(p.stand != nullptr), out_->pairs()}) now << x << ' ';
+  if (now != layoutWas_) {
+    layoutWas_ = now; place();
+    for (auto &[t, k] : loopTurns_) t->to(id::of(jmax(0, loop), k));
+    for (auto &it : items_) { it->comp->setVisible(!it->shown || it->shown()); if (auto *t = dynamic_cast<SettableTooltipClient *>(it.get())) t->setTooltip(p.words ? it->hint : String()); }
+    repaint();
+  }
+  for (auto &it : items_) if (it->comp->isVisible()) it->step();
+  map.step();
+}
+void Panel::showWords(bool v) { p.words = v; setSize(W, height()); step(); repaint(); if (resizeMe) resizeMe(); }
+void Panel::openLoop(int s) { loop = loop == s ? -1 : s; if (loop >= 0) blip = false; map.repaint(); step(); }
+void Panel::openBlip() {
+  blip = !blip;
+  if (blip) { loop = -1; if (!p.blipSeen) p.put("blipon", 1.f); p.blipSeen = true; }                         // the first look switches it on
+  map.repaint(); step();
+}
+void Panel::showRoutes(bool v) { routes = v; overFrom = overTo = -1; map.repaint(); step(); }
+void Panel::mapMidi(bool v) { mapping = v; map.show(v); step(); }
+
+std::vector<std::pair<String, Rectangle<float>>> Panel::spots() const {
+  std::vector<std::pair<String, Rectangle<float>>> v;
+  for (auto &it : items_) if (it->midi && it->comp->isVisible()) v.push_back({it->midi(), it->comp->getBounds().toFloat()});
+  if (!routes) { for (int i = 0; i < board_->size(); i++) for (int j = 0; j < board_->size(); j++) if (i != j) { const int a = board_->node(i), b = board_->node(j); v.push_back({id::pair("pin", a, b), board_->cell(a, b).translated(700, 40)}); } }
+  else for (int i = 0; i < out_->rows(); i++) v.push_back({id::output(out_->source(i)), out_->row(i).translated(700, 40).reduced(4)});
+  return v;
+}
+String Panel::midiAt(Point<int> q) const { for (auto &[pid, r] : spots()) if (r.contains(q.toFloat())) return pid; return {}; }
+
+// ------------------------------------------------------------------ the window
+Editor::Editor(Processor &p) : AudioProcessorEditor(p), p_(p), panel_(p) {
+  setLookAndFeel(&style_); tips_.setLookAndFeel(&style_);
   addAndMakeVisible(panel_);
-  setResizable(true, true);
-  getConstrainer()->setFixedAspectRatio((double)Panel::W / Panel::H);
-  setResizeLimits(Panel::W * 6 / 10, Panel::H * 6 / 10, Panel::W * 2, Panel::H * 2);
-  const int w = jlimit(Panel::W * 6 / 10, Panel::W * 2, p.editorWidth > 0 ? p.editorWidth : Panel::W);
-  setSize(w, roundToInt((double)w * Panel::H / Panel::W));
+  setResizable(true, p.stand == nullptr);
+  panel_.resizeMe = [this] { fit(); };
+  fit();
   startTimerHz(30);
 }
-Editor::~Editor() { stopTimer(); setLookAndFeel(nullptr); }
+Editor::~Editor() { stopTimer(); tips_.setLookAndFeel(nullptr); setLookAndFeel(nullptr); }
+// The width stays when the words come and go, unless the window would be taller than the screen.
+void Editor::fit() {
+  int w = getWidth() > 0 ? getWidth() : p_.editorWidth > 0 ? p_.editorWidth : Panel::W;
+  const double shape = (double)Panel::W / panel_.height();
+  if (auto *d = Desktop::getInstance().getDisplays().getPrimaryDisplay()) w = jmin(w, roundToInt((d->userBounds.getHeight() - 60) * shape));
+  w = jlimit(Panel::W * 6 / 10, Panel::W * 2, w);
+  setResizeLimits(Panel::W / 2, Panel::H / 2, Panel::W * 2, panel_.height() * 2);
+  if (auto *c = getConstrainer()) c->setFixedAspectRatio(shape);
+  setSize(w, roundToInt(w / shape)); resized();
+}
 void Editor::resized() {
-  panel_.setBounds(0, 0, Panel::W, Panel::H);
-  panel_.setTransform(AffineTransform::scale((float)getWidth() / Panel::W, (float)getHeight() / Panel::H));
+  const float k = jmin((float)getWidth() / (float)Panel::W, (float)getHeight() / (float)panel_.height());
+  if (k <= 0) return;
+  panel_.setTransform(AffineTransform::scale(k).translated(jmax(0.f, ((float)getWidth() - k * (float)Panel::W) / 2), jmax(0.f, ((float)getHeight() - k * (float)panel_.height()) / 2)));
   p_.editorWidth = getWidth();
 }

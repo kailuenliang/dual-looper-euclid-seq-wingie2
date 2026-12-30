@@ -77,13 +77,15 @@ struct Settings {
   Matrix matrix{};
   Amounts amount{};
   int outputs = STEREO_MIX;
+  std::array<bool, kMaxLoops> inMix{};   // stereo mix: this loop is part of it (if not, it is only on its own output)
+  bool dryApart = false;     // the outputs of single loops carry the loop alone; the input is only in the main output
   Tune tune;
   // The Blippoo beside the loops.  Its pins use the same kinds; the cross knob is only for loops among themselves.
   BlippooSettings blip;
   std::array<uint8_t, kMaxLoops> fromBlip{}, toBlip{};            // kinds: it acts on loop n, loop n acts on it
   std::array<float, kMaxLoops> fromBlipAmount{}, toBlipAmount{};
   SideSettings side[kMaxLoops];
-  Settings() { for (auto &row : amount) row.fill(1.f); fromBlipAmount.fill(1.f); toBlipAmount.fill(1.f); }
+  Settings() { inMix.fill(true); for (auto &row : amount) row.fill(1.f); fromBlipAmount.fill(1.f); toBlipAmount.fill(1.f); }
 };
 
 // What the screen draws: every ring is one pass through the delay, the angle is the time inside it.
@@ -251,8 +253,8 @@ class Engine {
           mix[c][0] += y0 * panS_[s][c]; mix[c][1] += y * panS_[s][c];
         }
         if (s + 2 < outs) {                                    // this loop by itself
-          out[s + 2][i] = w2::softClip(a[0] * dry + y0 * wet);
-          out[s + 2][i + 1] = w2::softClip(a[1] * dry + y * wet);
+          out[s + 2][i] = w2::softClip(set.dryApart ? y0 * wet : a[0] * dry + y0 * wet);
+          out[s + 2][i + 1] = w2::softClip(set.dryApart ? y * wet : a[1] * dry + y * wet);
         }
       }
       const int right = set.outputs == SEPARATE ? 0 : 1;
@@ -268,14 +270,17 @@ class Engine {
   // Where each loop sits in the main stereo output: spread from left to right in order, so what
   // travels round the ring crosses the room.  Two loops = hard left and right, as on the Wingie2.
   void placeLoops(int loops) {
-    const float level = std::sqrt(2.f / (float)loops);
+    int members = 0, at = 0;
+    for (int s = 0; s < loops; s++) members += set.inMix[(size_t)s];
+    const float level = std::sqrt(2.f / (float)(members ? members : 1));
     for (int s = 0; s < kMaxLoops; s++) {
       float l, r;
       if (set.outputs == SEPARATE) l = r = s == 0 ? 1.f : 0.f;
-      else if (set.outputs == IN_PAIRS || loops == 2) { l = s == 0 ? 1.f : 0.f; r = s == 1 ? 1.f : 0.f; }
+      else if (set.outputs == IN_PAIRS || (loops == 2 && members == 2)) { l = s == 0 ? 1.f : 0.f; r = s == 1 ? 1.f : 0.f; }
       else if (s >= loops) { l = pan_[s][0]; r = pan_[s][1]; }
+      else if (!set.inMix[(size_t)s]) l = r = 0.f;
       else {
-        const float a = (float)s / (float)(loops - 1) * 1.57079633f;
+        const float a = members > 1 ? (float)at++ / (float)(members - 1) * 1.57079633f : 0.785398163f;
         l = level * std::cos(a); r = level * std::sin(a);
       }
       pan_[s][0] = l; pan_[s][1] = r;

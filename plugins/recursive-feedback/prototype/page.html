@@ -410,7 +410,7 @@ function look(){
 // ---- MIDI.  The round button switches mapping on: click a control, move a knob or hit a pad.  The names
 // are the plugin's parameter names, so both can read the same mapping file.
 let MAP=[],mapping=false,picked=null,midiIn=null,lastSeen='',lastValue={};
-const goodId=t=>typeof t==='string'&&(/^(mix|gain|feed|cross|character|restless|fade|loops|patch|outputs|mono|bpm|brush|play|record|clearpins|clearloops)$/.test(t)||t==='blipon'||t==='blipown'||t==='blipscale'||BLIP.some(k=>t==='blip'+k)||/^[LR3-8](on|input|note|octave|delay|ring|reverb|comp|overtone|glide|retune|clear)$/.test(t)||(/^pin[1-9][1-9]$/.test(t)&&t[3]!==t[4])||TUNE.some(q=>t==='tune.'+q[0])||/^(sync|midi)$/.test(t));   // the last two only do something in the plugin
+const goodId=t=>typeof t==='string'&&(/^(mix|gain|feed|cross|character|restless|fade|loops|patch|outputs|mono|bpm|brush|play|record|clearpins|clearloops)$/.test(t)||t==='blipon'||t==='blipown'||t==='blipscale'||BLIP.some(k=>t==='blip'+k)||/^[LR3-8](on|input|note|octave|delay|ring|reverb|comp|overtone|glide|retune|clear)$/.test(t)||(/^pin[1-9][1-9]$/.test(t)&&t[3]!==t[4])||TUNE.some(q=>t==='tune.'+q[0])||/^(sync|midi|[LR3-8]out|blipout)$/.test(t));   // the last ones only do something in the plugin
 function adoptMap(o){
   if(!o||o.type!=='recursive-feedback-midi'||!Array.isArray(o.map))return null;
   const whole=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b,ids=new Set();
