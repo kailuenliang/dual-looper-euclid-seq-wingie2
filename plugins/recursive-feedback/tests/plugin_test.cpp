@@ -111,6 +111,49 @@ int main(int argc, char **argv) {
     click(0, 2); x = o->matrix(); CHECK(x[0][2] == rfp::OFF && x[0][1] == rfp::AUTO, "again = off");
     click(1, 1); CHECK(o->matrix() == x, "itself"); }
 
+  // ---- MIDI mapping
+  const juce::String fromBrowser = R"({"type":"recursive-feedback-midi","version":1,"map":[
+    {"id":"cross","kind":"cc","channel":1,"number":20},{"id":"patch","kind":"cc","channel":3,"number":30},{"id":"pin13","kind":"note","channel":1,"number":36},
+    {"id":"Rring","kind":"cc","channel":1,"number":22},{"id":"Rinput","kind":"note","channel":10,"number":37},{"id":"clearloops","kind":"note","channel":1,"number":38},
+    {"id":"clearpins","kind":"note","channel":1,"number":39},{"id":"loops","kind":"cc","channel":1,"number":23},{"id":"play","kind":"note","channel":1,"number":40},
+    {"id":"Lretune","kind":"cc","channel":1,"number":24},{"id":"Lglide","kind":"note","channel":1,"number":41},{"id":"pin21","kind":"cc","channel":1,"number":25},
+    {"id":"cross","kind":"cc","channel":1,"number":99},{"id":"mix","kind":"cc","channel":17,"number":1},{"id":"gain","kind":"wheel","channel":1,"number":1}]})";
+  { auto o = make(); set(*o, "loops", 4 - 2);
+    auto val = [&](Processor &q, const juce::String &n) { auto *x = q.params.getParameter(n); return x->convertFrom0to1(x->getValue()); };
+    auto cc = [&](int ch, int nr, int v) { m.addEvent(juce::MidiMessage::controllerEvent(ch, nr, v), 0); run(*o, 0.02, false); o->applyMidi(); };
+    auto pad = [&](int ch, int nr) { m.addEvent(juce::MidiMessage::noteOn(ch, nr, 0.7f), 0); m.addEvent(juce::MidiMessage::noteOff(ch, nr), 100); run(*o, 0.02, false); o->applyMidi(); };
+    CHECK(!o->setMidiMapText("{}") && !o->setMidiMapText("nonsense") && !o->setMidiMapText(""), "not a mapping");
+    CHECK(o->setMidiMapText(fromBrowser), "the browser's file"); CHECK(o->midiLinks().size() == 12, o->midiLinks().size() << " links");
+    cc(1, 20, 127); CHECK(val(*o, "cross") == 1.f, "cc to a knob"); cc(1, 20, 0); CHECK(val(*o, "cross") == 0.f, "");
+    cc(2, 20, 127); cc(1, 99, 127); CHECK(val(*o, "cross") == 0.f, "other channel, second entry");
+    cc(3, 30, 127); CHECK(val(*o, "patch") == 3.f, val(*o, "patch")); cc(3, 30, 0); CHECK(val(*o, "patch") == 0.f, "");
+    cc(1, 23, 127); CHECK(o->loops() == 8, ""); cc(1, 23, 42); CHECK(o->loops() == 4, o->loops());
+    cc(1, 22, 127); CHECK(val(*o, "Rring") == 1.f && val(*o, "Lring") == 0.5f, "only loop 2");
+    pad(10, 37); CHECK(val(*o, "Rinput") == 0.f, "pad switches off"); pad(10, 37); CHECK(val(*o, "Rinput") == 1.f, "and on");
+    pad(1, 41); CHECK(val(*o, "Lglide") == 2.f, ""); pad(1, 41); CHECK(val(*o, "Lglide") == 0.f, "steps round");
+    CHECK(o->shownNote(0) == 0, "a mapped pad leaves the carrier alone"); pad(1, 67); CHECK(o->shownNote(0) == 7, "other notes still play it"); pad(1, 40); CHECK(o->shownNote(0) == 7, "browser-only control");
+    pad(1, 36); auto x = o->matrix(); CHECK(x[0][2] == rfp::AUTO && x[0][1] == rfp::AUTO, "pin in"); pad(1, 36); x = o->matrix(); CHECK(x[0][2] == rfp::OFF && x[0][1] == rfp::AUTO, "pin out");
+    cc(1, 25, 100); CHECK(o->matrix()[1][0] == rfp::AUTO, "pin by cc"); cc(1, 25, 0); CHECK(o->matrix()[1][0] == rfp::OFF, "");
+    x = o->matrix(); pad(1, 39); CHECK(o->matrix() == rfp::Matrix{}, "clear pins"); pad(1, 39); CHECK(o->matrix() == x, "and back");
+    set(*o, "Rring", 0); set(*o, "Lring", 0); set(*o, "gain", 0.8f); set(*o, "mix", 1); run(*o, 4, true); run(*o, 1, false); const double before = run(*o, 0.1, false); pad(1, 38); run(*o, 0.4, false); const double after = run(*o, 0.1, false);
+    CHECK(before > 0.05 && after < before * 0.1, "clear loops " << before << " " << after);
+    const int r1 = o->meters(0).retunes; cc(1, 24, 127); cc(1, 24, 127); run(*o, 0.05, false); CHECK(o->meters(0).retunes == r1 + 1, "retune once, not while held");
+    // saved with the set
+    juce::MemoryBlock mb; o->getStateInformation(mb); auto q = make(); q->setStateInformation(mb.getData(), (int)mb.getSize()); CHECK(q->midiMapText() == o->midiMapText() && q->midiLinks().size() == 12, "saved with the set");
+    // learning: nothing moves, the newest knob is taken
+    Editor e(*o); auto &view = e.panelForTest().mapForTest(); e.panelForTest().mapMidi(true); e.step();
+    auto click = [&](juce::Point<int> at) { const auto now = juce::Time::getCurrentTime(); juce::MouseEvent ev(juce::Desktop::getInstance().getMainMouseSource(), at.toFloat(), {}, 0, 0, 0, 0, 0, &view, &view, now, at.toFloat(), now, 1, false); CHECK(view.hitTest(at.x, at.y), "hit"); view.mouseDown(ev); };
+    CHECK(!view.hitTest(100, 200), "discs stay clickable"); CHECK(!view.hitTest(500, 735), "so does the button");
+    click({700, 140}); CHECK(view.picked == "cross", view.picked);
+    const float was = val(*o, "cross"); cc(5, 7, 90); e.step(); CHECK(val(*o, "cross") == was, "learning moves nothing");
+    auto has = [&](const juce::String &pid) { for (auto &l : o->midiLinks()) if (l.id == pid) return MapView::label(l) + "/" + juce::String(l.channel); return juce::String(); };
+    CHECK(has("cross") == "cc 7/5", has("cross")); click({700, 140}); CHECK(view.picked.isEmpty(), "again: let go");
+    cc(5, 7, 127); CHECK(val(*o, "cross") == 1.f, "works at once"); cc(1, 20, 0); CHECK(val(*o, "cross") == 1.f, "the old knob let go");
+    const float cw = 320.f / 4; click({(int)(660 + 20 + cw * 3.5f), 260}); CHECK(view.picked == "pin14", view.picked); pad(1, 60); e.step(); CHECK(has("pin14") == "C3/1", has("pin14"));
+    CHECK(o->matrix()[0][3] == rfp::OFF, "no pin while learning"); view.remove.onClick(); CHECK(has("pin14").isEmpty(), "remove");
+    view.removeAll.onClick(); CHECK(!o->midiLinks().empty(), "asks first"); view.removeAll.onClick(); CHECK(o->midiLinks().empty(), "remove all");
+    e.panelForTest().mapMidi(false); CHECK(!o->learning, "done"); cc(5, 7, 0); CHECK(val(*o, "cross") == 1.f, "unmapped"); }
+
   // mono in
   auto mono = make(); auto lay = mono->getBusesLayout(); lay.inputBuses.getReference(0) = juce::AudioChannelSet::mono();
   CHECK(mono->setBusesLayout(lay), "mono in"); mono->prepareToPlay(48000, 512); run(*mono, 1, true);
@@ -138,6 +181,11 @@ int main(int argc, char **argv) {
       std::cout << name << " with one-off setup, drawn in " << t2 - t0 << " ms" << std::endl;
       auto f = dir.getChildFile(name + ".png"); f.deleteFile(); juce::FileOutputStream os(f); juce::PNGImageFormat().writeImageToStream(img, os);
     };
+    { auto o = make(); set(*o, "loops", 4 - 2); o->setMidiMapText(fromBrowser);
+      Editor e(*o); for (int i = 0; i < 20; i++) { run(*o, 0.033, true); e.step(); }
+      e.panelForTest().mapMidi(true); e.step();
+      auto img = e.createComponentSnapshot(e.getLocalBounds(), true, 2.f);
+      auto f = dir.getChildFile("midi.png"); f.deleteFile(); juce::FileOutputStream os(f); juce::PNGImageFormat().writeImageToStream(img, os); }
     auto fresh = make(); shot(*fresh, "start", 1);
     auto v = make(); set(*v, "gain", 0.8f); set(*v, "cross", 0.6f); set(*v, "loops", 4 - 2); run(*v, 15, true); shot(*v, "four", 1);
     set(*v, "loops", 8 - 2); set(*v, "patch", 2); set(*v, "outputs", 2); set(*v, "character", 0.8f); run(*v, 12, true); shot(*v, "eight", 1);

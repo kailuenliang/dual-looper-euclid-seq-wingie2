@@ -122,6 +122,26 @@ To play the carriers from a clip or keyboard, add a MIDI track, set **MIDI To** 
 Feedback, and choose the plugin in the box below. C4 = MIDI note 60 (Live calls it C3). With
 **midi** on **all** every note sets every loop; on **by ch**, channel 1 plays loop 1, channel 2 loop 2, and so on.
 
+### Map a MIDI controller
+
+There are two ways, and you can use both.
+
+**In Live:** press **MIDI** at the top right of Live, click a control in the device panel (after **Configure**), and
+move a knob. This needs no routing.
+
+**In the plugin**, for everything at once and for mappings you can reuse:
+
+1. Add a MIDI track, set **MIDI From** to your controller and **Monitor** to **In**. Set **MIDI To** to the track with
+   Recursive Feedback, and choose the plugin in the box below.
+2. In the plugin press **map midi**. Everything you can map gets a frame. Matrix cells can be mapped too. For the
+   controls of loops 3 to 8, click their disc first.
+3. Click a control, then move a knob or hit a pad. The knob's number appears on the control.
+4. Press **map midi** again when you are done.
+
+A knob sets the control. A pad switches it on and off, takes the next step, or presses it. The mapping is saved with the
+Live set. **save file** and **load file** carry it to another set, or to and from the browser version: both use the same
+files.
+
 Live saves all settings with the set. The sound inside the loops is not saved.
 
 ## Compared with the Wingie2

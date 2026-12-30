@@ -84,9 +84,9 @@ class MatrixView : public juce::Component, public juce::TooltipClient {
   void mouseUp(const juce::MouseEvent &) override;
   juce::String getTooltip() override;
   int brush = rfp::AUTO;
- private:
   juce::Rectangle<float> cell(int from, int to) const;
   bool at(juce::Point<float>, int &from, int &to) const;
+ private:
   void put(int from, int to);
   Processor &p_; Style &style_;
   rfp::Matrix shown_{}; int loops_ = 0, painting_ = -1;
@@ -99,6 +99,30 @@ class Knob : public juce::Slider {
   void paint(juce::Graphics &) override;
  private:
   Style &style_;
+};
+
+// Lies over the panel while MIDI is being mapped: click a control, move a knob.  Discs and the kinds
+// under the matrix still take their own clicks.
+class MapView : public juce::Component {
+ public:
+  MapView(Processor &, Style &, MatrixView &);
+  ~MapView() override;
+  void step();
+  void show(bool);
+  void paint(juce::Graphics &) override;
+  bool hitTest(int, int) override;
+  void mouseDown(const juce::MouseEvent &) override;
+  void resized() override;
+  static juce::String label(const MidiLink &);
+  juce::String picked, said;
+  juce::TextButton remove{"remove"}, removeAll{"remove all"}, save{"save file"}, load{"load file"};
+ private:
+  void pick(const juce::String &);
+  juce::String under(juce::Point<int>) const;
+  std::vector<std::pair<juce::String, juce::Rectangle<int>>> spots() const;
+  Processor &p_; Style &style_; MatrixView &matrix_;
+  uint32_t seen_ = 0; int sure_ = 0;
+  std::unique_ptr<juce::FileChooser> chooser_;
 };
 
 struct Side {
@@ -120,6 +144,8 @@ class Panel : public juce::Component {
   void paint(juce::Graphics &) override;
   void resized() override;
   void step();
+  void mapMidi(bool on) { map_.show(on); mapButton_.setToggleState(on, juce::dontSendNotification); }
+  MapView &mapForTest() { return map_; }
  private:
   static int left(int s) { return (s & 1) ? 600 : 40; }
   void showPair(int pair);
@@ -132,6 +158,8 @@ class Panel : public juce::Component {
   juce::AudioProcessorValueTreeState::SliderAttachment crossA_, characterA_;
   MatrixView matrix_;
   juce::OwnedArray<juce::TextButton> brushes_;
+  juce::TextButton clearPins_{"clear"}, clearLoops_{"clear"}, mapButton_{"map midi"};
+  MapView map_;
   int count_ = 0, pair_ = -1;
 };
 
@@ -142,6 +170,7 @@ class Editor : public juce::AudioProcessorEditor, private juce::Timer {
   void resized() override;
   void step() { panel_.step(); }
   Style &styleForTest() { return style_; }
+  Panel &panelForTest() { return panel_; }
  private:
   void timerCallback() override { step(); }
   Processor &p_;

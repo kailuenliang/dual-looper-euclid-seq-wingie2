@@ -262,18 +262,7 @@ void MatrixView::paint(Graphics &g) {
 }
 // Painting on a ready-made patch copies it to "own" first, so nothing you see is lost.
 void MatrixView::put(int f, int t) {
-  auto set = [this](const String &pid, float v) {
-    auto *q = p_.params.getParameter(pid);
-    if (roundToInt(q->convertFrom0to1(q->getValue())) == roundToInt(v)) return;
-    q->beginChangeGesture(); q->setValueNotifyingHost(q->convertTo0to1(v)); q->endChangeGesture();
-  };
-  auto *patch = p_.params.getParameter(id::patch);
-  if (roundToInt(patch->convertFrom0to1(patch->getValue())) != rfp::OWN) {
-    const auto m = p_.matrix();
-    for (int a = 0; a < rfp::kMaxLoops; a++) for (int b = 0; b < rfp::kMaxLoops; b++) if (a != b) set(id::link(a, b), m[(size_t)a][(size_t)b]);
-    set(id::patch, rfp::OWN);
-  }
-  set(id::link(f, t), (float)painting_);
+  p_.putLink(f, t, painting_);
   step();
 }
 void MatrixView::mouseDown(const MouseEvent &e) {
@@ -394,7 +383,7 @@ Panel::Panel(Processor &p, Style &st)
       midi_(par(p, id::midi), st, {"all", "by ch"}, Style::ink), loops_(par(p, id::loops), st, counts(), Style::ochre),
       outputs_(par(p, id::outputs), st, {"stereo mix", "pairs", "separate"}, Style::ink),
       patch_(par(p, id::patch), st, {"ring", "pairs", "all", "own"}, Style::ink),
-      cross_(st), character_(st), crossA_(p.params, id::cross, cross_), characterA_(p.params, id::character, character_), matrix_(p, st) {
+      cross_(st), character_(st), crossA_(p.params, id::cross, cross_), characterA_(p.params, id::character, character_), matrix_(p, st), map_(p, st, matrix_) {
   setOpaque(true);
   for (int s = 0; s < rfp::kMaxLoops; s++) {
     auto *d = sides_.add(new Side(p, st, s));
@@ -441,6 +430,23 @@ Panel::Panel(Processor &p, Style &st)
     b->onClick = [this, k] { matrix_.brush = k; };
     addAndMakeVisible(b);
   }
+  clearPins_.setTooltip("Take every connection out. Press again to put them back.");
+  clearPins_.onClick = [this] { p_.clearPins(); matrix_.step(); };
+  clearLoops_.setTooltip("Empty every loop at once. The settings stay.");
+  clearLoops_.onClick = [this] { p_.clearLoops(); };
+  mapButton_.setTooltip("Map the knobs and pads of a MIDI controller to the controls. The mapping is saved with the Live set, and can be saved to a file.");
+  mapButton_.onClick = [this] { mapMidi(!map_.isVisible()); };
+  for (auto *b : {&clearPins_, &clearLoops_, &mapButton_}) addAndMakeVisible(b);
+  auto mid = [](Component &c, const String &pid) { c.getProperties().set("mid", pid); };
+  mid(mix_, id::mix); mid(gain_, id::gain); mid(feed_, id::feed); mid(bpm_, id::bpm); mid(mono_, id::mono); mid(sync_, id::sync); mid(midi_, id::midi);
+  mid(loops_, id::loops); mid(outputs_, id::outputs); mid(patch_, id::patch); mid(cross_, id::cross); mid(character_, id::character);
+  mid(clearPins_, "clearpins"); mid(clearLoops_, "clearloops");
+  for (auto *d : sides_) {
+    const std::pair<Component *, const String &> all[] = {{&d->note, id::note}, {&d->octave, id::octave}, {&d->overtone, id::overtone}, {&d->glide, id::glide},
+      {&d->comp, id::comp}, {&d->on, id::on}, {&d->input, id::input}, {&d->retune, id::retune}, {&d->clear, id::clear}, {&d->delay, id::delay}, {&d->ring, id::ring}, {&d->reverb, id::reverb}};
+    for (auto &[c, n] : all) mid(*c, id::of(d->s, n));
+  }
+  addChildComponent(map_);
   setSize(W, H);
   step();
 }
@@ -472,7 +478,9 @@ void Panel::resized() {
     TextButton *b[] = {&d->on, &d->input, &d->retune, &d->clear};
     for (int i = 0; i < 4; i++) b[i]->setBounds(x + i * 102, 662, 94, 28);
   }
-  loops_.setBounds(740, 30, 260, 22); outputs_.setBounds(740, 60, 260, 22);
+  map_.setBounds(getLocalBounds());
+  clearPins_.setBounds(946, 184, 54, 18); clearLoops_.setBounds(946, 30, 54, 22); mapButton_.setBounds(460, 726, 120, 18);
+  loops_.setBounds(740, 30, 198, 22); outputs_.setBounds(740, 60, 260, 22);
   cross_.setBounds(666, 104, 76, 76); character_.setBounds(840, 104, 76, 76);
   patch_.setBounds(664, 204, 336, 22);
   matrix_.setBounds(660, 230, 341, 156);
@@ -483,7 +491,7 @@ void Panel::resized() {
 }
 void Panel::step() {
   if (count_ != p_.loops()) { count_ = p_.loops(); resized(); showPair(pair_ < 0 ? 0 : pair_); }
-  matrix_.step();
+  matrix_.step(); map_.step();
   for (auto *d : sides_) if (d->s < count_) { d->disc.step(); d->note.refresh(); d->octave.refresh(); }
   bpm_.setAlpha(p_.synced.load() ? 0.35f : 1.f);
   repaint(40, 698, 960, 34);
@@ -548,6 +556,101 @@ void Panel::paint(Graphics &g) {
     g.setFont(style_.text(12.f)); g.setColour(Style::grey);
     for (int i = 0; i < 3; i++) g.drawText(info[i], x + i * 102, 700, 110, 16, Justification::centredLeft, false);
   }
+}
+
+// ------------------------------------------------------------------ MIDI mapping
+MapView::MapView(Processor &p, Style &st, MatrixView &m) : p_(p), style_(st), matrix_(m) {
+  for (auto *b : {&remove, &removeAll, &save, &load}) addAndMakeVisible(b);
+  remove.onClick = [this] {
+    if (picked.isEmpty()) { said = "Click a mapped control first."; repaint(); return; }
+    p_.unlinkMidi(picked); said = "Removed."; repaint();
+  };
+  removeAll.onClick = [this] {
+    if (sure_ == 0) { sure_ = 90; removeAll.setButtonText("sure?"); return; }
+    sure_ = 0; removeAll.setButtonText("remove all"); p_.setMidiLinks({}); said = "All mappings removed."; repaint();
+  };
+  const auto start = File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("recursive-feedback-midi.json");
+  save.onClick = [this, start] {
+    chooser_ = std::make_unique<FileChooser>("Save the MIDI mapping", start, "*.json");
+    chooser_->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting, [this](const FileChooser &c) {
+      const auto f = c.getResult(); if (f == File()) return;
+      said = f.replaceWithText(p_.midiMapText()) ? "Saved as " + f.getFileName() + "." : String("That file could not be written."); repaint();
+    });
+  };
+  load.onClick = [this, start] {
+    chooser_ = std::make_unique<FileChooser>("Load a MIDI mapping", start, "*.json");
+    chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this](const FileChooser &c) {
+      const auto f = c.getResult(); if (f == File()) return;
+      said = p_.setMidiMapText(f.loadFileAsString()) ? "Loaded " + String((int)p_.midiLinks().size()) + " mappings." : String("That is not a mapping file."); repaint();
+    });
+  };
+}
+MapView::~MapView() { p_.learning = false; }
+void MapView::show(bool on) {
+  picked = {}; p_.learning = false; seen_ = p_.lastMidi();
+  said = "Click a control, then move a knob or hit a pad.";
+  setVisible(on); if (on) toFront(false);
+}
+void MapView::resized() {
+  int x = 40; for (auto *b : {&remove, &removeAll, &save, &load}) { b->setBounds(x, 62, 84, 24); x += 92; }
+}
+// Only what can be seen can be mapped, so per-loop controls are those of the pair that is open.
+std::vector<std::pair<String, Rectangle<int>>> MapView::spots() const {
+  std::vector<std::pair<String, Rectangle<int>>> all;
+  if (auto *parent = getParentComponent())
+    for (auto *c : parent->getChildren()) if (c->isVisible() && c->getProperties().contains("mid")) all.push_back({c->getProperties()["mid"].toString(), c->getBounds()});
+  return all;
+}
+String MapView::under(Point<int> at) const {
+  for (auto &[pid, r] : spots()) if (r.contains(at)) return pid;
+  int f, t;
+  if (matrix_.getBounds().contains(at) && matrix_.at((at - matrix_.getPosition()).toFloat(), f, t)) return "pin" + String(f + 1) + String(t + 1);
+  return {};
+}
+bool MapView::hitTest(int x, int y) {
+  if (Rectangle<int>(36, 20, 600, 70).contains(x, y) || matrix_.getBounds().contains(x, y)) return true;
+  return under({x, y}).isNotEmpty();
+}
+void MapView::pick(const String &pid) {
+  picked = pid; p_.learning = pid.isNotEmpty(); seen_ = p_.lastMidi();
+  said = pid.isEmpty() ? "Click a control, then move a knob or hit a pad." : "Now move a knob or hit a pad.";
+  for (auto &m : p_.midiLinks()) if (m.id == pid) said = label(m) + ", channel " + String(m.channel) + ". Move another knob to change it.";
+  repaint();
+}
+void MapView::mouseDown(const MouseEvent &e) { const auto pid = under(e.getPosition()); if (pid.isNotEmpty()) pick(pid == picked ? String() : pid); }
+String MapView::label(const MidiLink &m) {
+  return m.note ? MidiMessage::getMidiNoteName(m.number, true, true, 3) : "cc " + String(m.number);   // C3 = 60, as in Live
+}
+void MapView::step() {
+  if (!isVisible()) return;
+  if (sure_ > 0 && --sure_ == 0) removeAll.setButtonText("remove all");
+  const auto e = p_.lastMidi();
+  if (e == seen_) return;
+  seen_ = e;
+  const MidiLink m{picked, Processor::eventIsNote(e), Processor::eventChannel(e), Processor::eventNumber(e)};
+  said = label(m) + ", channel " + String(m.channel);
+  if (picked.isNotEmpty()) { p_.linkMidi(picked, e); said << " is mapped."; } else said << ". Click a control to map it.";
+  repaint();
+}
+void MapView::paint(Graphics &g) {
+  g.setColour(Colour(0xffdcddde)); g.fillRect(36, 20, 600, 72);
+  g.setColour(Style::ink); g.setFont(style_.bold(14.f)); g.drawText(said, 40, 30, 590, 22, Justification::centredLeft);
+  const auto links = p_.midiLinks();
+  auto mark = [&](const String &pid, Rectangle<float> r, bool always) {
+    const MidiLink *m = nullptr; for (auto &x : links) if (x.id == pid) m = &x;
+    const bool on = pid == picked;
+    if (!always && !m && !on) return;
+    g.setColour(Style::ochre.withAlpha(on ? 0.45f : 0.12f)); g.fillRect(r);
+    g.setColour(Style::ochre); g.drawRect(r, on ? 3.f : 1.f);
+    if (!m) return;
+    const auto t = label(*m);
+    g.setFont(style_.bold(10.f));
+    auto box = Rectangle<float>(6.f + 6.f * (float)t.length(), 13.f).withRightX(r.getRight() + 3.f).withY(r.getY() - 4.f);
+    g.setColour(Style::ink); g.fillRect(box); g.setColour(Style::paper); g.drawText(t, box, Justification::centred, false);
+  };
+  for (auto &[pid, r] : spots()) mark(pid, r.toFloat().expanded(1.f), true);
+  for (int f = 0; f < p_.loops(); f++) for (int t = 0; t < p_.loops(); t++) if (f != t)
+    mark("pin" + String(f + 1) + String(t + 1), matrix_.cell(f, t) + matrix_.getPosition().toFloat(), false);
 }
 
 // ------------------------------------------------------------------ window

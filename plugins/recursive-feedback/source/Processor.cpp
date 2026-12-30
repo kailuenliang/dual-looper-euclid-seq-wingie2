@@ -98,8 +98,10 @@ Processor::Processor()
     for (auto &n : {id::note, id::octave, id::retune, id::clear}) params.addParameterListener(id::of(s, n), this);
   }
   setLatencySamples(engine_.latency());
+  startTimerHz(120);
 }
 Processor::~Processor() {
+  stopTimer();
   for (int s = 0; s < rfp::kMaxLoops; s++) for (auto &n : {id::note, id::octave, id::retune, id::clear}) params.removeParameterListener(id::of(s, n), this);
 }
 
@@ -198,19 +200,136 @@ void Processor::run(juce::AudioBuffer<float> &buf, int from, int to) {
 void Processor::processBlock(juce::AudioBuffer<float> &buf, juce::MidiBuffer &midi) {
   juce::ScopedNoDenormals noDenormals;
   const int n = buf.getNumSamples();
+  if (isNonRealtime()) applyMidi();        // exporting: no time to wait for the message thread
   readSettings();
   if (n == 0 || buf.getNumChannels() < 2) return;
   if (getMainBusNumInputChannels() < 2) buf.copyFrom(1, 0, buf, 0, 0, n);
   int at = 0;
   for (const auto m : midi) {
     const auto msg = m.getMessage();
-    if (!msg.isNoteOn()) continue;
+    if (mapped(msg) || !msg.isNoteOn()) continue;
     const int to = juce::jlimit(at, n, m.samplePosition);
     run(buf, at, to);
     at = to;
     midiNote(msg.getChannel(), msg.getNoteNumber());
   }
   run(buf, at, n);
+}
+
+// ------------------------------------------------------------------ MIDI mapping
+// Audio thread: notes down whatever a knob or pad does.  True if it belongs to a control (a mapped pad
+// must not change the carriers as well).
+bool Processor::mapped(const juce::MidiMessage &m) {
+  const bool note = m.isNoteOn(), cc = m.isController() && m.getControllerNumber() < 120;
+  if (!note && !cc) return false;
+  const int number = note ? m.getNoteNumber() : m.getControllerNumber(), value = note ? m.getVelocity() : m.getControllerValue();
+  const uint32_t e = (note ? 0x8000u : 0u) | (uint32_t)(m.getChannel() - 1) << 11 | (uint32_t)number;
+  lastMidi_ = (++midiCount_ & 0xffffu) << 16 | e;
+  if (learning.load()) return true;
+  if (!isMapped_[(size_t)slot(note, m.getChannel(), number)].load()) return false;
+  const auto w = eventFifo_.write(1);
+  if (w.blockSize1 > 0) events_[(size_t)w.startIndex1] = e | (uint32_t)value << 16;
+  return true;
+}
+void Processor::applyMidi() {
+  if (eventFifo_.getNumReady() == 0) return;
+  const juce::ScopedLock l(mapLock_);
+  const auto r = eventFifo_.read(eventFifo_.getNumReady());
+  auto one = [this](uint32_t e) {
+    const bool note = eventIsNote(e); const int ch = eventChannel(e), nr = eventNumber(e), v = (int)(e >> 16);
+    for (const auto &m : map_) if (m.note == note && m.channel == ch && m.number == nr) move(m, v);
+    if (!note) ccWas_[(size_t)slot(false, ch, nr)] = (uint8_t)v;
+  };
+  for (int i = 0; i < r.blockSize1; i++) one(events_[(size_t)(r.startIndex1 + i)]);
+  for (int i = 0; i < r.blockSize2; i++) one(events_[(size_t)(r.startIndex2 + i)]);
+}
+// A knob sets the control.  A pad takes the next step, or switches between on and off.
+void Processor::move(const MidiLink &m, int v) {
+  const bool press = m.note || (v >= 64 && ccWas_[(size_t)slot(false, m.channel, m.number)] < 64);
+  if (m.id == "clearpins") { if (press) clearPins(); return; }
+  if (m.id == "clearloops") { if (press) clearLoops(); return; }
+  if (m.id.startsWith("pin") && m.id.length() == 5) {
+    const int a = m.id[3] - '1', b = m.id[4] - '1';
+    if (a < 0 || b < 0 || a >= rfp::kMaxLoops || b >= rfp::kMaxLoops || a == b) return;
+    const int now = matrix()[(size_t)a][(size_t)b];
+    const bool on = m.note ? now == rfp::OFF : v >= 3;          // the browser version also sets the strength
+    if (on != (now != rfp::OFF)) putLink(a, b, on ? (int)rfp::AUTO : (int)rfp::OFF);
+    return;
+  }
+  auto *q = params.getParameter(m.id);
+  if (q == nullptr) return;                                     // something only the browser version has
+  auto to = [q](float x) { q->beginChangeGesture(); q->setValueNotifyingHost(x); q->endChangeGesture(); };
+  if (m.id.length() > 1 && (m.id.substring(1) == id::retune || m.id.substring(1) == id::clear)) { if (press) { to(1.f); to(0.f); } return; }
+  if (m.note && q->getNumSteps() <= 64) { const int n = q->getNumSteps(); to((float)((juce::roundToInt(q->getValue() * (float)(n - 1)) + 1) % n) / (float)(n - 1)); return; }
+  to((float)v / 127.f);
+}
+
+void Processor::setMidiLinks(std::vector<MidiLink> m) {
+  const juce::ScopedLock l(mapLock_);
+  map_ = std::move(m);
+  std::array<bool, 4096> on{};
+  for (const auto &x : map_) on[(size_t)slot(x.note, x.channel, x.number)] = true;
+  for (size_t i = 0; i < on.size(); i++) isMapped_[i] = on[i];
+}
+void Processor::linkMidi(const juce::String &pid, uint32_t e) {
+  auto m = midiLinks();
+  m.erase(std::remove_if(m.begin(), m.end(), [&](const MidiLink &x) { return x.id == pid; }), m.end());
+  m.push_back({pid, eventIsNote(e), eventChannel(e), eventNumber(e)});
+  setMidiLinks(std::move(m));
+}
+void Processor::unlinkMidi(const juce::String &pid) {
+  auto m = midiLinks();
+  m.erase(std::remove_if(m.begin(), m.end(), [&](const MidiLink &x) { return x.id == pid; }), m.end());
+  setMidiLinks(std::move(m));
+}
+juce::String Processor::midiMapText() const {
+  juce::Array<juce::var> list;
+  for (const auto &m : midiLinks()) {
+    auto *o = new juce::DynamicObject();
+    o->setProperty("id", m.id); o->setProperty("kind", m.note ? "note" : "cc"); o->setProperty("channel", m.channel); o->setProperty("number", m.number);
+    list.add(juce::var(o));
+  }
+  auto *all = new juce::DynamicObject();
+  all->setProperty("type", "recursive-feedback-midi"); all->setProperty("version", 1); all->setProperty("map", list);
+  return juce::JSON::toString(juce::var(all));
+}
+bool Processor::setMidiMapText(const juce::String &t) {
+  const auto v = juce::JSON::parse(t);
+  if (v["type"].toString() != "recursive-feedback-midi" || !v["map"].isArray()) return false;
+  std::vector<MidiLink> m;
+  for (const auto &x : *v["map"].getArray()) {
+    const auto pid = x["id"].toString(), kind = x["kind"].toString();
+    const int ch = x["channel"], nr = x["number"];
+    if (pid.isEmpty() || pid.length() > 24 || (kind != "cc" && kind != "note") || ch < 1 || ch > 16 || nr < 0 || nr > 127 || m.size() >= 512) continue;
+    if (std::any_of(m.begin(), m.end(), [&](const MidiLink &q) { return q.id == pid; })) continue;
+    m.push_back({pid, kind == "note", ch, nr});
+  }
+  setMidiLinks(std::move(m));
+  return true;
+}
+
+// ------------------------------------------------------------------ matrix, from the screen or MIDI
+void Processor::setParam(const juce::String &pid, float v) {
+  auto *q = params.getParameter(pid);
+  if (juce::roundToInt(q->convertFrom0to1(q->getValue())) == juce::roundToInt(v)) return;
+  q->beginChangeGesture(); q->setValueNotifyingHost(q->convertTo0to1(v)); q->endChangeGesture();
+}
+void Processor::putLink(int f, int t, int kind) {
+  if ((int)patch_->load() != rfp::OWN) {
+    const auto m = matrix();
+    for (int a = 0; a < rfp::kMaxLoops; a++) for (int b = 0; b < rfp::kMaxLoops; b++) if (a != b) setParam(id::link(a, b), m[(size_t)a][(size_t)b]);
+    setParam(id::patch, rfp::OWN);
+  }
+  setParam(id::link(f, t), (float)kind);
+}
+void Processor::clearPins() {
+  const auto now = matrix(); const int n = loops();
+  bool any = false;
+  for (int a = 0; a < n; a++) for (int b = 0; b < n; b++) any = any || now[(size_t)a][(size_t)b] != rfp::OFF;
+  const rfp::Matrix to = any ? rfp::Matrix{} : pulled_;
+  if (any) pulled_ = now;
+  for (int a = 0; a < rfp::kMaxLoops; a++) for (int b = 0; b < rfp::kMaxLoops; b++) if (a != b) setParam(id::link(a, b), to[(size_t)a][(size_t)b]);
+  setParam(id::patch, rfp::OWN);
 }
 
 void Processor::processBlockBypassed(juce::AudioBuffer<float> &buf, juce::MidiBuffer &) {
@@ -227,6 +346,7 @@ void Processor::processBlockBypassed(juce::AudioBuffer<float> &buf, juce::MidiBu
 void Processor::getStateInformation(juce::MemoryBlock &out) {
   auto state = params.copyState();
   state.setProperty("editorWidth", editorWidth, nullptr);
+  state.setProperty("midiMap", midiMapText(), nullptr);
   if (auto xml = state.createXml()) copyXmlToBinary(*xml, out);
 }
 void Processor::setStateInformation(const void *data, int size) {
@@ -234,6 +354,7 @@ void Processor::setStateInformation(const void *data, int size) {
     if (xml->hasTagName(params.state.getType())) {
       auto state = juce::ValueTree::fromXml(*xml);
       editorWidth = state.getProperty("editorWidth", 0);
+      if (!setMidiMapText(state.getProperty("midiMap", "").toString())) setMidiLinks({});
       params.replaceState(state);
     }
 }
