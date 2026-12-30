@@ -1,0 +1,33 @@
+@page { size: Letter; margin: 20mm 20mm 20mm; @bottom-left { content: "Recursive Feedback"; font: 8pt "JetBrains Mono", Menlo, monospace; color: #7a7369 } @bottom-right { content: counter(page); font: 8pt "JetBrains Mono", Menlo, monospace; color: #7a7369 } }
+@page cover { margin: 0; background: #7a7369; @bottom-left { content: none } @bottom-right { content: none } }
+* { box-sizing: border-box }
+html { font: 10pt/1.5 "Helvetica Neue", "Liberation Sans", Arial, sans-serif; color: #2b2825; -webkit-print-color-adjust: exact }
+body { margin: 0 }
+.cover { page: cover; width: 8.5in; height: 11in; background: #7a7369; color: #f6ee74; padding: 22mm 20mm; position: relative; break-after: page; overflow: hidden }
+.cover h1 { font: 500 25pt/1.2 "JetBrains Mono", Menlo, monospace; margin: 0 }
+.cover p { font: 10pt/1.6 "JetBrains Mono", Menlo, monospace; margin: 3mm 0 0 }
+.cover svg { position: absolute; left: 20mm; bottom: 24mm; width: 175.9mm }
+h1, h2, h3 { font-family: "JetBrains Mono", Menlo, monospace; font-weight: 500; line-height: 1.25; break-after: avoid }
+h2 { font-size: 17pt; margin: 0 0 5mm; padding-bottom: 2mm; border-bottom: .5pt solid #7a7369; margin-top: 11mm }
+h2.new { break-before: page; margin-top: 0 }
+h3 { font-size: 11pt; margin: 7mm 0 2mm }
+p { margin: 0 0 3mm; orphans: 3; widows: 3 }
+ul, ol { margin: 0 0 3mm; padding-left: 6mm } li { margin-bottom: 1.4mm; break-inside: avoid } li p { margin: 0 }
+a { color: inherit; text-decoration: underline; text-decoration-color: #a39a8c }
+code { font: 9pt "JetBrains Mono", Menlo, monospace; background: #efece6; padding: 0 1mm }
+table { width: 100%; border-collapse: collapse; margin: 1mm 0 5mm; font-size: 9pt; line-height: 1.4 }
+thead { display: table-header-group } tr { break-inside: avoid }
+th { text-align: left; font-weight: 600; border-bottom: .8pt solid #2b2825; padding: 1.3mm 3mm 1.3mm 0; vertical-align: bottom }
+td { border-bottom: .4pt solid #cfc9be; padding: 1.3mm 3mm 1.3mm 0; vertical-align: top }
+td:first-child { width: 27%; font-weight: 500 } table.many td:first-child { width: 34% }
+figure { margin: 3mm 0 5mm; break-inside: avoid } figure img, figure svg { display: block; width: 100% }
+figure.half { width: 56% } figure.most img { width: 88% }
+figcaption { font-size: 8.5pt; color: #6a645b; margin-top: 1.5mm }
+.formula { text-align: center; font: 10pt "JetBrains Mono", Menlo, monospace; margin: 4mm 0; padding: 3mm; background: #efece6 }
+.toc h2 { border: 0 }
+.toc a { display: flex; text-decoration: none; padding: .9mm 0; border-bottom: .4pt solid #cfc9be } .toc a span:first-child { flex: 1 }
+.toc a.sub { padding-left: 6mm; font-size: 9pt; color: #6a645b; border: 0; padding-top: .3mm; padding-bottom: .3mm }
+table.key { display: block; columns: 2; column-gap: 8mm; font-size: 8.5pt } table.key thead { display: none } table.key tbody, table.key tr { display: block }
+table.key tr { display: flex; border-bottom: .4pt solid #cfc9be } table.key td { border: 0; flex: 1; padding: 1mm 0 } table.key td:first-child { flex: 0 0 15mm }
+table.last td:last-child, table.last th:last-child { white-space: nowrap } table.last td:first-child { width: 20% }
+table.many td:first-child { width: 34% }

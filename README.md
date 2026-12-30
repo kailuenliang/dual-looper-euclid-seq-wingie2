@@ -23,7 +23,7 @@ before you flash it, and an illustrated **[instruction manual](docs/manual.html)
 | `firmware/Wingie2App/` | the Arduino sketch that runs the app on the Wingie2 (ESP32 + AC101 codec) |
 | `dist/` | ready-to-flash firmware images |
 | `tests/` | host tests: run the app off-line, check behaviour, render WAV files |
-| `plugins/recursive-feedback/` | the Recursive Feedback mode as a VST3 / Audio Unit plugin for Ableton Live: [install and use](plugins/recursive-feedback/INSTALL.md) |
+| `plugins/recursive-feedback/` | the Recursive Feedback mode as a VST3 / Audio Unit plugin for Ableton Live, and as a Mac app: [install and use](plugins/recursive-feedback/INSTALL.md), [manual (PDF)](docs/Recursive-Feedback-manual.pdf) |
 | `docs/` | instruction manual, hardware notes, screenshots |
 | `tools/` | scripts: emulator, firmware build, manual generator, OSC bridge for video software |
 
@@ -285,6 +285,7 @@ tests/run_tests.sh                 # host tests (any C++17 compiler)
 tools/build_firmware.sh            # compile with arduino-cli (setup steps at the top of the script)
 tools/build_firmware.sh $PORT      # compile and flash
 python3 tools/make_manual.py       # regenerate docs/manual.html
+python3 docs/recursive-feedback-manual/build.py   # regenerate docs/Recursive-Feedback-manual.pdf
 ```
 
 Toolchain: ESP32 Arduino core **2.0.4 exactly** (newer cores break the audio setup), board
