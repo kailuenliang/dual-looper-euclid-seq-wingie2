@@ -14,15 +14,22 @@ inline void *operator new(size_t, void *p) noexcept { return p; }
 
 alignas(16) static unsigned char g_storage[sizeof(rfp::Engine)];
 static rfp::Engine *g_e = nullptr;
+alignas(16) static unsigned char g_joinStorage[sizeof(rfp::Limiter)];   // no global constructors: here they would run before every call
+static rfp::Limiter *g_join = nullptr;
 static constexpr int kShared = 16, kSide = 10, kN = rfp::kMaxLoops, kMeters = 7;
 static constexpr int kBlip = 12 + 4 * kN;
 static float g_params[kShared + kN * kSide + 2 * kN * kN + kBlip], g_meters[kN * kMeters], g_pins[3 + 2 * kN * kN];
 static float g_in[2][w2::kBlock], g_out[rfp::Engine::kMaxOuts][w2::kBlock];
 
-EXPORT(rf_init) void rf_init() { g_e = new (g_storage) rfp::Engine(); }
+EXPORT(rf_init) void rf_init() { g_e = new (g_storage) rfp::Engine(); g_join = new (g_joinStorage) rfp::Limiter(); }
 EXPORT(rf_params) float *rf_params() { return g_params; }
 EXPORT(rf_in) float *rf_in(int c) { return g_in[c & 1]; }
 EXPORT(rf_out) float *rf_out(int c) { return g_out[c]; }                 // 0, 1 = main; 2 .. 9 = loops
+// The Blippoo joins two of the others, and the sum stays under full scale.
+EXPORT(rf_join) void rf_join(int c) {
+  for (int i = 0; i < w2::kBlock; i++) for (int k = 0; k < 2; k++) g_out[c + k][i] += g_out[rfp::Engine::kBlipOut + k][i];
+  for (int i = 0; i < w2::kBlock; i++) g_join->run(g_out[c][i], g_out[c + 1][i]);
+}
 EXPORT(rf_clear) void rf_clear(int s) { g_e->clear(s & 7); }
 EXPORT(rf_retune) void rf_retune(int s) { g_e->retune(s & 7); }
 EXPORT(rf_apply) void rf_apply() {

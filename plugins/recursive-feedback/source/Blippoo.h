@@ -5,6 +5,7 @@
 #pragma once
 #include "../../../core/w2_core.h"
 #include "../../../apps/dld/recursive.h"
+#include "Limiter.h"
 #include <cmath>
 
 namespace rfp {
@@ -109,12 +110,14 @@ class Blippoo {
       keep = dry; x1 = x1 * dry + twin_ * 0.8f * p; x2 = x2 * dry - twin_ * 0.8f * q;
     }
     if (gated_ > 0.f) {                 // each click opens its own gate, on its own note
-      const float y1 = gate1_.run(x1, keep), y2 = gate2_.run(x2, keep);
+      const float even = 0.85f / (1.f + 1.8f * s.gate);   // long notes pile up: keep them as loud as short ones
+      const float y1 = even * gate1_.run(x1, keep), y2 = even * gate2_.run(x2, keep);
       l += gated_ * (y1 + 0.35f * y2 - l); r += gated_ * (0.35f * y1 + y2 - r);
     }
     hush_ += (ear.hush - hush_) * 0.001f;
     const float g = (2.2f + 1.2f * twin_) * level_ * level_ * hush_;
-    left = clip(dcL_.run(l) * g); right = clip(dcR_.run(r) * g);
+    left = dcL_.run(l) * g; right = dcR_.run(r) * g;
+    limit_.run(left, right);            // loud stays clean
     const float m = 0.5f * (std::fabs(left) + std::fabs(right));
     env_ += (m - env_) * (m > env_ ? 0.02f : 0.0004f);
   }
@@ -156,7 +159,6 @@ class Blippoo {
   };
   struct Dc { float x1 = 0.f, y = 0.f; float run(float x) { y = x - x1 + 0.9985f * y; x1 = x; return y; } };
 
-  static float clip(float x) { return w2::clampf(w2::softClip(x), -1.f, 1.f); }
   static float dac(uint32_t r) { return (float)((r >> 7 & 1u) + (r >> 6 & 1u) * 2u + (r >> 5 & 1u) * 4u) * (2.f / 7.f) - 1.f; }   // the last three bits: eight steps, -1..1
   static float tri(float p) { return p < 0.5f ? 4.f * p - 1.f : 3.f - 4.f * p; }
   static bool tick(float &p, float inc) { p += inc; if (p < 1.f) return false; p -= 1.f; return true; }
@@ -176,7 +178,7 @@ class Blippoo {
   float level_ = 0.f, body_ = 0.2f, pitch_ = 0.5f, hush_ = 1.f, gated_ = 0.f, env_ = 0.f, tick_ = 0.f;
   uint32_t r1_ = 0x65, r2_ = 0x9a, dice_ = 0x2545f491;
   bool above_ = false; int slow_ = 0;
-  Ring ring1_, ring2_; Peak peak1_, peak2_; Gate gate1_, gate2_; Dc dcL_, dcR_;
+  Ring ring1_, ring2_; Peak peak1_, peak2_; Gate gate1_, gate2_; Dc dcL_, dcR_; Limiter limit_;
 };
 
 }  // namespace rfp

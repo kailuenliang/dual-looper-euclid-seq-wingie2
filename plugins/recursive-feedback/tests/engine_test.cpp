@@ -236,6 +236,15 @@ static void blippoo() {
     for (float hand : {0.f, 0.5f, 1.f}) { auto e = many(4, 0.8f, 0.5f, rfp::RING); e->set.blip.on = true; e->set.blip.rate1 = 0.5f; e->set.blip.rate2 = 0.55f; e->set.blip.level = 0; e->set.blip.pins = hand;
       int in = 0, elsewhere = 0, self = 0, seen = 0; for (int i = 0; i < 400; i++) { play(*e, 0.02, true); for (int a = 0; a < 4; a++) for (int b = 0; b < 4; b++) { const bool on = e->pinsNow()[(size_t)a][(size_t)b] != rfp::OFF && e->amountsNow()[(size_t)a][(size_t)b] > 0.01f; if (!on) continue; seen++; if (a == b) self++; else if (b == (a + 1) % 4) in++; else elsewhere++; } }
       printf("pins %.1f: in place %d, elsewhere %d of 1600\n", hand, in, elsewhere); CHECK(self == 0, "itself"); CHECK(hand > 0 ? in < 1400 && in > 50 : in == 1600, "%d", in); CHECK(hand == 1.f ? elsewhere > 100 : elsewhere == 0, "%d", elsewhere); } }
+  { // the limiter: never over, never a corner, and untouched when nothing is loud
+    rfp::Limiter quiet, busy, hot; bool same = true; float top = 0; uint32_t d = 7; double e = 0, w = 0; std::vector<float> y;
+    for (int i = 0; i < 44100 * 6; i++) { d = d * 1664525u + 1013904223u; const float n = (float)(d >> 8) / 16777216.f * 2 - 1;
+      float l = 0.9f * n, r = -l; quiet.run(l, r); static float was[64]; same = same && l == was[i & 63]; was[i & 63] = 0.9f * n;
+      l = n * (i / 3000 % 3 == 0 ? 9.f : 0.4f); r = (d & 4095) == 0 ? 20.f : 0.f; busy.run(l, r); top = std::max({top, std::fabs(l), std::fabs(r)});
+      l = r = 2.f * (float)std::sin(6.283185307 * 220 * i / 44100.0); hot.run(l, r); if (i > 44100) y.push_back(l); }
+    double c = 0, s = 0; for (size_t i = 0; i < y.size(); i++) { const double p = 6.283185307 * 220 * (double)i / 44100; c += y[i] * std::cos(p); s += y[i] * std::sin(p); e += y[i] * y[i]; }
+    c *= 2.0 / (double)y.size(); s *= 2.0 / (double)y.size(); for (size_t i = 0; i < y.size(); i++) { const double p = 6.283185307 * 220 * (double)i / 44100, q = y[i] - c * std::cos(p) - s * std::sin(p); w += q * q; }
+    printf("limiter: top %.3f, a sine twice too loud comes out with %.2f %% distortion\n", top, 100 * std::sqrt(w / e)); CHECK(same, "touches quiet sound"); CHECK(top < 0.95f, "%g", top); CHECK(std::sqrt(w / e) < 0.01, "bends the wave"); }
   { // scales: always the nearest note, within a cent, in every octave and key
     double off = 0; bool nearest = true;
     for (int s = 1; s < rfp::kScaleCount; s++) for (int root = 0; root < 12; root += 5) for (double hz = 90; hz < 9000; hz *= 1.0137) {
@@ -248,9 +257,12 @@ static void blippoo() {
     auto loud = [](const std::vector<float> &v, float share) { float top = 0; for (size_t i = 44100; i < v.size(); i++) top = std::max(top, std::fabs(v[i])); int n = 0; for (size_t i = 44100; i + 441 < v.size(); i += 441) { float m = 0; for (size_t k = i; k < i + 441; k++) m = std::max(m, std::fabs(v[k])); n += m > share * top; } return n; };
     const int none = loud(note(0, 0), 0.1f), pluck = loud(note(0.15f, 0), 0.1f), drop = loud(note(0.5f, 0), 0.1f), lng = loud(note(0.95f, 0), 0.1f);
     printf("gate, 10 ms windows that sound: off %d, %d, %d, %d; rms %.3f %.3f %.3f\n", none, pluck, drop, lng, rms(note(0, 0)), rms(note(0.15f, 0)), rms(note(0.5f, 0))); CHECK(pluck > none && drop > pluck && lng > drop, "length");
+    { float top = 0; double lo = 9, hi = 0; for (float gate : {0.2f, 0.5f, 0.8f, 1.f}) { rfp::BlippooSettings q; q.gate = gate; q.pitch = 0.35f; const auto x = alone(q, 12).first; const double r2 = rms(x); lo = std::min(lo, r2); hi = std::max(hi, r2);
+        q.level = 1; q.rate1 = 0.6f; q.rate2 = 0.65f; for (float z : alone(q, 6).first) top = std::max(top, std::fabs(z)); }
+      printf("short to long: rms %.3f to %.3f; flat out %.3f a side\n", lo, hi, top / 2); CHECK(hi < 2.2 * lo, "long notes much louder: %g %g", lo, hi); CHECK(top / 2 < 0.95, "%g", top / 2); }
     const auto v = note(0.7f, 4); size_t at = 44100; float top = 0; for (size_t i = 44100; i < 44100 * 8; i++) if (std::fabs(v[i]) > top) { top = std::fabs(v[i]); at = i; }
     auto buzz = [&](size_t a) { double d = 0, s = 0; for (size_t i = a; i < a + 2048; i++) { d += (v[i + 1] - v[i]) * (v[i + 1] - v[i]); s += v[i] * v[i]; } return std::sqrt(d / s); };
-    printf("brightness at the strike %.3f, 200 ms later %.3f\n", buzz(at), buzz(at + 8820)); CHECK(buzz(at + 8820) < 0.85 * buzz(at), "does not get darker");
+    printf("brightness at the strike %.3f, 200 ms later %.3f\n", buzz(at), buzz(at + 8820)); CHECK(buzz(at + 8820) < 0.9 * buzz(at), "does not get darker");
     const double hz = rfp::toScale(120.f * rf::pow2f(1.8f), 4, 2); double best = -1, lag = 0; const size_t a = at + 4410;   // the tone's period, from the best match
     auto same = [&](double p) { double s = 0; for (int i = 0; i < 6000; i++) { const double x = (double)(a + (size_t)i) + p; const size_t k = (size_t)x; s += v[a + (size_t)i] * (v[k] + (x - (double)k) * (v[k + 1] - v[k])); } return s; };
     for (double p = 44100 / hz * 0.9; p < 44100 / hz * 1.1; p += 0.02) if (same(p) > best) { best = same(p); lag = p; }

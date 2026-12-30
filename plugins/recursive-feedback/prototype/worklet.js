@@ -26,10 +26,10 @@ class RecursiveFeedback extends AudioWorkletProcessor {
     for (let i = 0; i < n; i++) {
       const a = this.at;
       for (let c = 0; c < out.length; c++) out[c][i] = c < used ? this.held[first + c][a] : 0;
-      for (let c = 0; c < 2; c++) if (this.blip + c < out.length) out[this.blip + c][i] += this.held[10 + c][a];
+      if (this.blip) for (let c = 0; c < 2; c++) if (this.blip + c < out.length) out[this.blip + c][i] = this.held[10 + c][a];
       this.in[0][a] = l ? l[i] : 0; this.in[1][a] = r ? r[i] : 0;
       this.peakIn = Math.max(this.peakIn, Math.abs(this.in[0][a]), Math.abs(this.in[1][a]));
-      if (++this.at === 64) { this.at = 0; this.x.rf_tick(); for (let c = 0; c < 12; c++) this.held[c].set(this.out[c]); }
+      if (++this.at === 64) { this.at = 0; this.x.rf_tick(); if (!this.blip) this.x.rf_join(first); for (let c = 0; c < 12; c++) this.held[c].set(this.out[c]); }
       for (let c = 0; c < out.length; c++) this.peak[c] = Math.max(this.peak[c], Math.abs(out[c][i]));
       if (this.rec) { const q = this.rec; for (let c = 0; c < q.n; c++) q.buf[q.at++] = out[c][i]; if (q.at === q.buf.length) this.flush(); }
     }
