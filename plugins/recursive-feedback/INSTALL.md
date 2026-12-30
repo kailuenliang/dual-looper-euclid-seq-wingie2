@@ -14,7 +14,8 @@ for a hint.
 ## Install
 
 1. Quit Live, and Recursive Feedback if it is open.
-2. Open Terminal, type `bash ` (with the space), drag `install.sh` from this folder into the window, press Return.
+2. Open Terminal, type `bash ` (with the space), drag `install.sh` from the downloaded and unzipped **Recursive Feedback** folder into the window, press Return.
+   (The `install.sh` in the source code folder has no app or plugin beside it.)
    It puts the app into the Applications folder in your home folder, and the VST3 and Audio Unit into your own plug-in folders.
 
 Without Terminal: copy `Recursive Feedback.app` to any folder, `Recursive Feedback.vst3` to

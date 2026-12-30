@@ -2,7 +2,14 @@
 # Installs Recursive Feedback for the current user.  Run it from the folder that holds the plugin.
 set -e
 cd "$(dirname "$0")"
-[ -d "Recursive Feedback.vst3" ] || cd dist
+if [ ! -d "Recursive Feedback.vst3" ]; then
+  if [ -d "dist/Recursive Feedback.vst3" ]; then cd dist   # built here with pack_mac.sh
+  else
+    echo "The app and plugin are not in this folder: this is the source code."
+    echo "Use the install.sh inside the downloaded \"Recursive Feedback\" folder instead."
+    exit 1
+  fi
+fi
 P="$HOME/Library/Audio/Plug-Ins"
 mkdir -p "$P/VST3" "$P/Components" "$HOME/Applications"
 put() {   # replace an older copy, and clear the "downloaded from the internet" mark
