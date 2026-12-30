@@ -14,7 +14,7 @@ body{color:var(--line);font:700 12px/15px 'Courier New',Courier,monospace;overfl
 .w{white-space:nowrap}body:not(.words) .w,body:not(.words) #bench{display:none}
 .big{font-size:15px}
 button,select{font:inherit;color:var(--line);background:none;border:1.2px solid var(--line);border-radius:0;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;overflow:hidden}
-select{display:block;padding:0 4px}select option{color:#222}
+select{display:block;padding:0 4px}#scale{opacity:0}#scale:focus-visible{opacity:.35}select option{color:#222}
 button:hover,.x:hover{background:rgba(246,238,116,.2)}
 button.on{background:var(--line);color:var(--ground)}
 :focus{outline:none}:focus-visible{outline:2px solid var(--line);outline-offset:3px}
@@ -62,13 +62,14 @@ const NOTES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const PATCHES=['ring','pairs','all','own'];
 const TUNE=[['push','level push',0,1,.92,'How far a swelling loop pushes the others down.'],['drift','slow drift',0,24,7,'Semitones the pitch drifts when Character is slow.'],['fm','fast FM',0,8,2,'How deep the pitch is modulated when Character is fast.'],
   ['bend','time bend',0,.2,.08,'How far a "time" link bends the delay.'],['feed','cross feed',0,1.5,.6,'How loud a "feed" link is.'],['tire','grip',.5,20,6,'Seconds until a loop that stays loud lets go of the others.']];
-const BLIP=['rate1','rate2','chaos','lock','body','pitch','pins','level'];
+const BLIP=['rate1','rate2','chaos','lock','body','pitch','pins','level','gate','root'];
+const SCALES=[['free','',[]],['major','equal',[0,200,400,500,700,900,1100]],['minor','equal',[0,200,300,500,700,800,1000]],['major pentatonic','equal',[0,200,400,700,900]],['minor pentatonic','equal',[0,300,500,700,1000]],['just major','just intonation',[0,203.91,386.31,498.04,701.96,884.36,1088.27]],['just minor','just intonation',[0,203.91,315.64,498.04,701.96,813.69,1017.6]],['harmonic series','just intonation',[0,203.91,386.31,551.32,701.96,840.53,968.83,1088.27]],['gong','chinese',[0,203.91,407.82,701.96,905.87]],['shang','chinese',[0,203.91,498.04,701.96,996.09]],['jue','chinese',[0,294.13,498.04,792.18,996.09]],['zhi','chinese',[0,203.91,498.04,701.96,905.87]],['yu','chinese',[0,294.13,498.04,701.96,996.09]],['guqin, just','chinese',[0,203.91,386.31,701.96,884.36]],['twelve lü','chinese',[0,113.69,203.91,317.6,407.82,521.51,611.73,701.96,815.64,905.87,1019.55,1109.78]]];   // name, family, cents above the root: the same list as kScales
 function fresh(){
   const steps=[8,8,6,10,7,12,5,14], notes=[0,0,7,0,4,7,0,2], oct=[0,0,0,-1,0,-1,1,0];
   return {mix:.5,gain:.6,feed:.82,mono:true,bpm:120,loops:4,cross:.4,character:.3,patch:0,outputs:0,
     links:[...Array(N)].map(()=>Array(N).fill(0)),amount:[...Array(N)].map(()=>Array(N).fill(1)),
     side:steps.map((d,s)=>({on:true,input:true,note:notes[s],octave:oct[s],delay:d,ring:.5,reverb:.6,comp:1,overtone:0,glide:1})),
-    blip:{on:false,seen:false,rate1:.41,rate2:.45,chaos:.5,lock:0,body:.2,pitch:.5,pins:0,level:.6,own:0,to:Array(N).fill(0),toAmount:Array(N).fill(1),from:Array(N).fill(0),fromAmount:Array(N).fill(1)},
+    blip:{on:false,seen:false,rate1:.41,rate2:.45,chaos:.5,lock:0,body:.2,pitch:.5,pins:0,level:.6,gate:0,root:0,scale:0,own:0,to:Array(N).fill(0),toAmount:Array(N).fill(1),from:Array(N).fill(0),fromAmount:Array(N).fill(1)},
     tune:Object.fromEntries(TUNE.map(t=>[t[0],t[4]]))};
 }
 // Only takes over what it knows, in range, so pasted text can't break anything.
@@ -81,7 +82,7 @@ function adopt(o){
   d.amount=d.amount.map((r,a)=>r.map((_,b)=>num(o.amount?.[a]?.[b],0,1,1)));
   d.side=d.side.map((x,s)=>{const q=o.side?.[s]||{};return {on:yes(q.on,x.on),input:yes(q.input,x.input),note:int(q.note,0,11,x.note),octave:int(q.octave,-1,1,x.octave),delay:int(q.delay,1,64,x.delay),
     ring:num(q.ring,0,1,x.ring),reverb:num(q.reverb,0,1,x.reverb),comp:int(q.comp,0,3,x.comp),overtone:int(q.overtone,0,12,x.overtone),glide:int(q.glide,0,2,x.glide)};});
-  const q=o.blip||{};d.blip.on=yes(q.on,false);d.blip.seen=yes(q.seen,false);d.blip.own=int(q.own,0,1,0);for(const k of BLIP)d.blip[k]=num(q[k],0,1,d.blip[k]);
+  const q=o.blip||{};d.blip.on=yes(q.on,false);d.blip.seen=yes(q.seen,false);d.blip.own=int(q.own,0,1,0);d.blip.scale=int(q.scale,0,SCALES.length-1,0);for(const k of BLIP)d.blip[k]=num(q[k],0,1,d.blip[k]);
   for(const [k,b,x] of [['to',6,0],['from',6,0],['toAmount',1,1],['fromAmount',1,1]])d.blip[k]=d.blip[k].map((_,i)=>k.length>4?num(q[k]?.[i],0,b,x):int(q[k]?.[i],0,b,x));
   for(const t of TUNE)d.tune[t[0]]=num(o.tune?.[t[0]],t[2],t[3],t[4]);
   return d;
@@ -101,7 +102,7 @@ function send(){
   const t=S.tune, p=[S.mix,S.gain,S.feed,+S.mono,S.bpm,S.loops,S.cross,S.character,...TUNE.map(q=>t[q[0]]),0,0];
   for(const d of S.side)p.push(+d.on,+d.input,d.note,d.octave,d.delay,d.ring,d.reverb,d.comp,d.overtone,d.glide);
   p.push(...matrix().flat(),...(S.patch===3?S.amount.flat():Array(64).fill(1)));
-  const b=S.blip;p.push(+b.on,...BLIP.map(k=>b[k]),0,...b.to,...b.toAmount,...b.from,...b.fromAmount);
+  const b=S.blip;p.push(+b.on,...BLIP.map(k=>b[k]),b.scale,...b.to,...b.toAmount,...b.from,...b.fromAmount);
   node?.port.postMessage({params:p,separate:separate(),blip:blipAt()});
   try{localStorage.setItem('rf-prototype',JSON.stringify(S));}catch{}
 }
@@ -261,11 +262,21 @@ const speed=v=>{const f=.1*2**(15.6*v);return f<10?f.toFixed(1)+' Hz':f<1000?Mat
 [['rate 1','rate1',speed,.41,'The first oscillator. Slow makes clicks, fast makes tones.'],['rate 2','rate2',speed,.45,'The second oscillator. The two disturb each other.'],['chaos','chaos',pct,.5,'How far the rungler bends both oscillators and the pitches.'],
  ['lock','lock',v=>v<.01?'open':v>.985?'locked':pct(v),0,'Open: always new. Turned up: the pattern repeats and changes slowly. Locked: the same eight steps for ever.'],
  ['body','body',v=>v<.3?'click':v<.55?'ring':'blippoo',.2,'From dry clicks, through ringing ones, to the filters of the Blippoo Box.'],['pitch','pitch',v=>{const f=120*2**(6*v);return f<1000?Math.round(f)+' Hz':(f/1000).toFixed(1)+' kHz';},.5,'Where the clicks and filters sit.'],
- ['pins','pins',v=>v<.01?'still':v<=.5?'in and out':'wander',0,'The rungler plays the pin board. Half way: pins jump out and back in. Full: they also move to other loops. Needs some cross.'],['level','level',pct,.6,'How loud it is, and how much its pins send.']]
- .forEach(([n,k,f,r,help],i)=>knob(n,k,40+i*90,f,r,help,{o:()=>S.blip,parent:blip,y:632,mid:'blip'+k}));
+ ['gate','gate',v=>v<.005?'off':v<.35?'pluck':v<.7?'drop':'long',0,'A low pass gate, West Coast style. Each click strikes a note that gets darker as it dies away. Turn it up for longer notes.'],
+ ['pins','pins',v=>v<.01?'still':v<=.5?'in, out':'wander',0,'The rungler plays the pin board. Half way: pins jump out and back in. Full: they also move to other loops. Needs some cross.'],['level','level',pct,.6,'How loud it is, and how much its pins send.'],
+ ['root','root',v=>S.blip.scale?NOTES[Math.round(v*11)]:'-',0,'The home note of the scale.']]
+ .forEach(([n,k,f,r,help],i)=>knob(n,k,40+i*72,f,r,help,{o:()=>S.blip,parent:blip,y:632,mid:'blip'+k}));
 cells(['with the mix','own output'],()=>S.blip.own,i=>S.blip.own=i,[780,644,220,28],{parent:blip,name:'Blippoo output',mid:'blipown',pics:['mix','own2'],help:'With the mix, or on two outputs of its own after the ones the loops use.'});
 text('output',780,626,blip);const mixT=text('mix',780,674,blip),ownT=text('own',890,674,blip);for(const t of [mixT,ownT])t.style.cssText+=';width:110px;text-align:center';shows.push(()=>ownT.textContent=blipAt()?`${blipAt()+1} + ${blipAt()+2}`:'own');
 button('Blippoo on or off',[780,700,46,28],()=>{S.blip.on=!S.blip.on;changed();},{pic:'own3',parent:blip,on:()=>S.blip.on,mid:'blipon',help:'Off: silent, and it lets go of the pins.'});{const t=text('on',780,730,blip);t.style.cssText+=';width:46px;text-align:center';}
+// the scale, drawn as the places of its notes in one octave.  A list lies over it, unseen, and opens on a click.
+const scaleArt=el('canvas','',blip,[836,700,164,28]);scaleArt.width=492;scaleArt.height=84;const scaleList=el('select','',blip,[836,700,164,28]);scaleList.id='scale';scaleList.mid='blipscale';scaleList.setAttribute('aria-label','scale');
+{let g=null;SCALES.forEach(([n,f],i)=>{const o=new Option(n,i);if(!f){scaleList.append(o);return;}if(g?.label!==f){g=document.createElement('optgroup');g.label=f;scaleList.append(g);}g.append(o);});}
+scaleList.onchange=()=>{S.blip.scale=+scaleList.value;changed();};tip(scaleList,'The notes the Blippoo may play. Free: any pitch.');
+const scaleT=text('',836,730,blip);scaleT.style.cssText+=';width:164px;text-align:center';
+shows.push(()=>{const [n,,c]=SCALES[S.blip.scale],g=scaleArt.getContext('2d');scaleList.value=S.blip.scale;scaleT.textContent=n;g.setTransform(3,0,0,3,0,0);g.clearRect(0,0,164,28);g.strokeStyle=LINE;
+  const line=(w,...p)=>{g.lineWidth=w;g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(p[2],p[3]);g.stroke();};g.lineWidth=1.2;g.strokeRect(.6,.6,162.8,26.8);
+  if(!c.length)line(1.2,10,21,154,7);else for(const x of [...c,1200]){const at=10+x*.12;line(x%1200?1.4:3,at,x%1200?10:5,at,23);}});
 // ---- one row under the loops: sound on / off, how many loops, words on / off
 const go=button('start or stop the sound',[40,560,34,34],()=>toggle(),{pic:'play',mid:'play'});
 text('play',40,596);text('loops',94,596);text('words',916,586);text('midi',826,586);
@@ -396,7 +407,7 @@ function look(){
 // ---- MIDI.  The round button switches mapping on: click a control, move a knob or hit a pad.  The names
 // are the plugin's parameter names, so both can read the same mapping file.
 let MAP=[],mapping=false,picked=null,midiIn=null,lastSeen='',lastValue={};
-const goodId=t=>typeof t==='string'&&(/^(mix|gain|feed|cross|character|loops|patch|outputs|mono|bpm|brush|play|record|clearpins|clearloops)$/.test(t)||t==='blipon'||t==='blipown'||BLIP.some(k=>t==='blip'+k)||/^[LR3-8](on|input|note|octave|delay|ring|reverb|comp|overtone|glide|retune|clear)$/.test(t)||(/^pin[1-9][1-9]$/.test(t)&&t[3]!==t[4])||TUNE.some(q=>t==='tune.'+q[0])||/^(sync|midi)$/.test(t));   // the last two only do something in the plugin
+const goodId=t=>typeof t==='string'&&(/^(mix|gain|feed|cross|character|loops|patch|outputs|mono|bpm|brush|play|record|clearpins|clearloops)$/.test(t)||t==='blipon'||t==='blipown'||t==='blipscale'||BLIP.some(k=>t==='blip'+k)||/^[LR3-8](on|input|note|octave|delay|ring|reverb|comp|overtone|glide|retune|clear)$/.test(t)||(/^pin[1-9][1-9]$/.test(t)&&t[3]!==t[4])||TUNE.some(q=>t==='tune.'+q[0])||/^(sync|midi)$/.test(t));   // the last two only do something in the plugin
 function adoptMap(o){
   if(!o||o.type!=='recursive-feedback-midi'||!Array.isArray(o.map))return null;
   const whole=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b,ids=new Set();
@@ -417,7 +428,7 @@ function target(id){
   if(id==='mono')return set(S,'mono','switch',0,1);
   if(id.startsWith('tune.')){const t=TUNE.find(q=>'tune.'+q[0]===id);return set(S.tune,t[0],'turn',t[2],t[3]);}
   if(id.startsWith('pin')){const a=id[3]-1,b=id[4]-1;return ['pin',0,1,()=>{const [k,v]=pinAt(a,b);return k?v:0;},v=>v<.02?setPin(a,b,0):setPin(a,b,pinAt(a,b)[0]||brush,Math.max(.1,v))];}
-  if(id==='blipon')return set(S.blip,'on','switch',0,1);if(id==='blipown')return set(S.blip,'own','pick',0,1);if(id.startsWith('blip'))return set(S.blip,id.slice(4),'turn',0,1);
+  if(id==='blipon')return set(S.blip,'on','switch',0,1);if(id==='blipown')return set(S.blip,'own','pick',0,1);if(id==='blipscale')return set(S.blip,'scale','pick',0,SCALES.length-1);if(id.startsWith('blip'))return set(S.blip,id.slice(4),'turn',0,1);
   const go1={play:()=>toggle(),record:()=>record(),clearpins:clearPins,clearloops:clearLoops}[id];if(go1)return ['press',0,1,null,go1];
   const s=LOOP.indexOf(id[0]),k=id.slice(1),d=S.side[s];if(s<0||!d)return null;
   if(k==='on'||k==='input')return set(d,k,'switch',0,1);

@@ -209,7 +209,7 @@ static void blippoo() {
     for (int c = 0; c < B; c++) CHECK(r.o[c] == base.o[c], "output %d changed", c);
     CHECK(rms(r.o[B]) > 0.002 && rms(r.o[B + 1]) > 0.002, "%g", rms(r.o[B])); }
   { // every corner stays finite and in range, and starts and ends without leaving anything
-    for (int i = 0; i < 256; i++) { auto e = std::make_unique<rfp::Blippoo>(); rfp::BlippooSettings q; q.on = true; float *v[] = {&q.rate1, &q.rate2, &q.chaos, &q.lock, &q.body, &q.pitch, &q.pins, &q.level};
+    for (int i = 0; i < 256; i++) { auto e = std::make_unique<rfp::Blippoo>(); rfp::BlippooSettings q; q.on = true; float *v[] = {&q.rate1, &q.rate2, &q.chaos, &q.lock, &q.body, &q.pitch, &q.pins, &q.level}; q.gate = (float)(i >> 2 & 1); q.scale = i % rfp::kScaleCount; q.root = i % 12;
       for (int b = 0; b < 8; b++) *v[b] = i >> b & 1 ? 1.f : 0.f;
       rfp::BlippooEar ear; ear.bits = 3; ear.pitch = 9; ear.rate = 9; ear.sound = i & 1 ? 1.f : -1.f; float l, r; bool fine = true;
       for (int n = 0; n < 44100; n++) { e->run(q, ear, l, r); fine = fine && std::isfinite(l) && std::isfinite(r) && std::fabs(l) <= 1.f && std::fabs(r) <= 1.f; }
@@ -236,7 +236,26 @@ static void blippoo() {
     for (float hand : {0.f, 0.5f, 1.f}) { auto e = many(4, 0.8f, 0.5f, rfp::RING); e->set.blip.on = true; e->set.blip.rate1 = 0.5f; e->set.blip.rate2 = 0.55f; e->set.blip.level = 0; e->set.blip.pins = hand;
       int in = 0, elsewhere = 0, self = 0, seen = 0; for (int i = 0; i < 400; i++) { play(*e, 0.02, true); for (int a = 0; a < 4; a++) for (int b = 0; b < 4; b++) { const bool on = e->pinsNow()[(size_t)a][(size_t)b] != rfp::OFF && e->amountsNow()[(size_t)a][(size_t)b] > 0.01f; if (!on) continue; seen++; if (a == b) self++; else if (b == (a + 1) % 4) in++; else elsewhere++; } }
       printf("pins %.1f: in place %d, elsewhere %d of 1600\n", hand, in, elsewhere); CHECK(self == 0, "itself"); CHECK(hand > 0 ? in < 1400 && in > 50 : in == 1600, "%d", in); CHECK(hand == 1.f ? elsewhere > 100 : elsewhere == 0, "%d", elsewhere); } }
-  { auto e = many(8, 1.f, 0.7f, rfp::ALL); e->set.blip.on = true; e->set.blip.body = 1; e->set.blip.pins = 1; e->set.fromBlip.fill(rfp::FEED); e->set.toBlip.fill(rfp::AUTO); const auto t0 = std::chrono::steady_clock::now(); const auto r = play(*e, 20, true);
+  { // scales: always the nearest note, within a cent, in every octave and key
+    double off = 0; bool nearest = true;
+    for (int s = 1; s < rfp::kScaleCount; s++) for (int root = 0; root < 12; root += 5) for (double hz = 90; hz < 9000; hz *= 1.0137) {
+      const double got = 1200 * std::log2(rfp::toScale((float)hz, s, root) / (261.63 * std::pow(2.0, root / 12.0))), want = 1200 * std::log2(hz / (261.63 * std::pow(2.0, root / 12.0)));
+      double miss = 1e9, best = 1e9; for (int o = -4; o < 7; o++) for (int i = 0; i < rfp::kScales[s].n; i++) { const double c = 1200.0 * o + rfp::kScales[s].cents[i]; miss = std::min(miss, std::fabs(got - c)); best = std::min(best, std::fabs(want - c)); }
+      off = std::max(off, miss); nearest = nearest && std::fabs(got - want) < best + 1; }
+    printf("scales: at most %.2f cents off\n", off); CHECK(off < 1, "%g", off); CHECK(nearest, "not the nearest note"); CHECK(rfp::toScale(777.f, 0, 3) == 777.f, "free is not free"); }
+  { // the gate: a slow click leaves a note that dies away, longer when turned up, dark at the end, and in tune
+    auto note = [&](float gate, int scale) { rfp::BlippooSettings q; q.rate1 = 0.21f; q.rate2 = 0.0f; q.chaos = 0; q.gate = gate; q.pitch = 0.3f; q.level = 1; q.scale = scale; q.root = 2; return alone(q, 12).first; };
+    auto loud = [](const std::vector<float> &v, float share) { float top = 0; for (size_t i = 44100; i < v.size(); i++) top = std::max(top, std::fabs(v[i])); int n = 0; for (size_t i = 44100; i + 441 < v.size(); i += 441) { float m = 0; for (size_t k = i; k < i + 441; k++) m = std::max(m, std::fabs(v[k])); n += m > share * top; } return n; };
+    const int none = loud(note(0, 0), 0.1f), pluck = loud(note(0.15f, 0), 0.1f), drop = loud(note(0.5f, 0), 0.1f), lng = loud(note(0.95f, 0), 0.1f);
+    printf("gate, 10 ms windows that sound: off %d, %d, %d, %d; rms %.3f %.3f %.3f\n", none, pluck, drop, lng, rms(note(0, 0)), rms(note(0.15f, 0)), rms(note(0.5f, 0))); CHECK(pluck > none && drop > pluck && lng > drop, "length");
+    const auto v = note(0.7f, 4); size_t at = 44100; float top = 0; for (size_t i = 44100; i < 44100 * 8; i++) if (std::fabs(v[i]) > top) { top = std::fabs(v[i]); at = i; }
+    auto buzz = [&](size_t a) { double d = 0, s = 0; for (size_t i = a; i < a + 2048; i++) { d += (v[i + 1] - v[i]) * (v[i + 1] - v[i]); s += v[i] * v[i]; } return std::sqrt(d / s); };
+    printf("brightness at the strike %.3f, 200 ms later %.3f\n", buzz(at), buzz(at + 8820)); CHECK(buzz(at + 8820) < 0.85 * buzz(at), "does not get darker");
+    const double hz = rfp::toScale(120.f * rf::pow2f(1.8f), 4, 2); double best = -1, lag = 0; const size_t a = at + 4410;   // the tone's period, from the best match
+    auto same = [&](double p) { double s = 0; for (int i = 0; i < 6000; i++) { const double x = (double)(a + (size_t)i) + p; const size_t k = (size_t)x; s += v[a + (size_t)i] * (v[k] + (x - (double)k) * (v[k + 1] - v[k])); } return s; };
+    for (double p = 44100 / hz * 0.9; p < 44100 / hz * 1.1; p += 0.02) if (same(p) > best) { best = same(p); lag = p; }
+    printf("tone %.2f Hz, wanted %.2f\n", 44100 / lag, hz); CHECK(std::fabs(1200 * std::log2(44100 / lag / hz)) < 6, "out of tune"); }
+  { auto e = many(8, 1.f, 0.7f, rfp::ALL); e->set.blip.on = true; e->set.blip.gate = 0.6f; e->set.blip.scale = 14; e->set.blip.body = 1; e->set.blip.pins = 1; e->set.fromBlip.fill(rfp::FEED); e->set.toBlip.fill(rfp::AUTO); const auto t0 = std::chrono::steady_clock::now(); const auto r = play(*e, 20, true);
     printf("8 loops and the Blippoo, everything on: %.1f %% of one core\n", 5 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()); bool fine = true; for (auto &o : r.o) for (float v : o) fine = fine && std::isfinite(v) && std::fabs(v) <= 1.f; CHECK(fine, "bad samples"); }
 }
 

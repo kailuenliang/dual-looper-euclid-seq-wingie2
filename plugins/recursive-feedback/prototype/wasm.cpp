@@ -15,7 +15,7 @@ inline void *operator new(size_t, void *p) noexcept { return p; }
 alignas(16) static unsigned char g_storage[sizeof(rfp::Engine)];
 static rfp::Engine *g_e = nullptr;
 static constexpr int kShared = 16, kSide = 10, kN = rfp::kMaxLoops, kMeters = 7;
-static constexpr int kBlip = 10 + 4 * kN;
+static constexpr int kBlip = 12 + 4 * kN;
 static float g_params[kShared + kN * kSide + 2 * kN * kN + kBlip], g_meters[kN * kMeters], g_pins[3 + 2 * kN * kN];
 static float g_in[2][w2::kBlock], g_out[rfp::Engine::kMaxOuts][w2::kBlock];
 
@@ -40,7 +40,8 @@ EXPORT(rf_apply) void rf_apply() {
   for (int a = 0; a < kN; a++) for (int b = 0; b < kN; b++) e.amount[(size_t)a][(size_t)b] = *p++;
   auto &q = e.blip;
   q.on = p[0] > 0.5f; q.rate1 = p[1]; q.rate2 = p[2]; q.chaos = p[3]; q.lock = p[4]; q.body = p[5]; q.pitch = p[6]; q.pins = p[7]; q.level = p[8];
-  p += 10;
+  q.gate = p[9]; q.root = (int)(p[10] * 11.f + 0.5f); q.scale = (int)p[11];
+  p += 12;
   for (int s = 0; s < kN; s++) { e.fromBlip[(size_t)s] = (uint8_t)p[s]; e.fromBlipAmount[(size_t)s] = p[kN + s]; e.toBlip[(size_t)s] = (uint8_t)p[2 * kN + s]; e.toBlipAmount[(size_t)s] = p[3 * kN + s]; }
 }
 EXPORT(rf_tick) void rf_tick() {
