@@ -150,6 +150,7 @@ class Loop {
   float gain = 0.f;          // VCA base gain (middle fader), 0..3.5
   float delay = 8820.f;      // delay time in loop samples (22.05 kHz)
   float semis = 0.f;         // carrier pitch from key + octave, semitones above C4
+  bool fade = false;         // new delay time: false = glides like tape (repitches), true = crossfades (keeps the pitch)
   bool stopped = false;      // PLAY off: the loop dies away and the output is muted
   float ring = 0.5f;         // ring mod amount: 0 = plain echo, 1 = full ring mod every pass
   float reverb = 0.6f;       // reverb amount in the loop, 0..1
@@ -224,8 +225,21 @@ class Loop {
   inline float step(float in, const Cross &x) { return run<true>(in, x); }
   template <bool X> inline float run(float in, const Cross &x) {
     if (dCur_ <= 0.f) dCur_ = delay;
-    dCur_ += (delay - dCur_) * 0.0005f;             // time changes glide like tape
-    float d = dl.read(X ? w2::clampf(dCur_ * x.time, 32.f, (float)dl.cap - 4.f) : dCur_);
+    float d;
+    if (fade || fadeAt_ > 0.f) {                    // a second read head fades in at the new time
+      const float want = X ? w2::clampf(delay * x.time, 32.f, (float)dl.cap - 4.f) : delay;
+      if (fadeAt_ <= 0.f && w2::absf(want - dCur_) > 2.f) { dNew_ = want; fadeAt_ = 1.f; }
+      d = dl.read(dCur_);
+      if (fadeAt_ > 0.f) {
+        fadeAt_ -= 1.f / (0.06f * kRate);
+        const float t = fadeAt_ > 0.f ? 1.f - fadeAt_ : 1.f;
+        d += (dl.read(dNew_) - d) * t * t * (3.f - 2.f * t);
+        if (fadeAt_ <= 0.f) { fadeAt_ = 0.f; dCur_ = dNew_; }
+      }
+    } else {
+      dCur_ += (delay - dCur_) * 0.0005f;           // time changes glide like tape
+      d = dl.read(X ? w2::clampf(dCur_ * x.time, 32.f, (float)dl.cap - 4.f) : dCur_);
+    }
     ph_ += X ? w2::clampf(inc_ * x.pitch, 0.f, 0.95f) : inc_; if (ph_ >= 1.f) ph_ -= 1.f;
     float sn = sine_->at(ph_);
     if (X) sn += (x.tone - sn) * x.blend;
@@ -266,7 +280,7 @@ class Loop {
   const Sine *sine_ = nullptr;
   Allpass ap_[4];
   Noise noise_;
-  float dCur_ = 0, ph_ = 0, inc_ = 0.01f, env_ = 0, comp_ = 1, out_ = 0, gS_ = 0, gate_ = 1;
+  float dCur_ = 0, dNew_ = 0, fadeAt_ = 0, ph_ = 0, inc_ = 0.01f, env_ = 0, comp_ = 1, out_ = 0, gS_ = 0, gate_ = 1;
   float lp_ = 0, hpX_ = 0, hpY_ = 0, slow_ = 0;
   float ringS_ = 0.5f, revS_ = 0.6f, compK_ = 3.f;
   float off_ = 0, offTarget_ = 0, curSemis_ = 0, lfoPh_ = 0;
