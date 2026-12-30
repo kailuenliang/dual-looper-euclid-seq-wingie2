@@ -72,6 +72,7 @@ struct Settings {
   float bpm = 150.f;
   int loops = 2;
   float cross = 0.f, character = 0.3f;
+  float restless = 0.f;      // 0 = the loops do as they are told; up: they move on when they settle, and steer each other
   Matrix matrix{};
   Amounts amount{};
   int outputs = STEREO_MIX;
@@ -172,6 +173,7 @@ class Engine {
 
   void clear(int side) { loop_[side].clear(); }
   void retune(int side) { loop_[side].retune(); }
+  int moves() const { return moves_; }                           // how often a restless loop has moved on
   int underruns() const { return underruns_; }
   const Blippoo &blippoo() const { return blip_; }
   const Matrix &pinsNow() const { return liveKind_; }            // after the Blippoo has moved them
@@ -188,18 +190,20 @@ class Engine {
     const float mixT = set.mix, feed = set.feed * set.feed * 1.5f, gain = set.gain * rf::kMaxGain;
     const float grid = 60000.f / set.bpm * 0.001f * rf::kRate / 8.f;     // 1/8 beat in loop samples
     const int loops = set.loops < 2 ? 2 : set.loops > kMaxLoops ? kMaxLoops : set.loops;
+    roam(loops);
     for (int s = 0; s < kMaxLoops; s++) {
-      if (s < loops) { if (!tail_n_[s]) { loop_[s].clear(); fat_[s] = avg_[s] = 0.f; } tail_n_[s] = kTail; }   // a loop that joins starts empty
+      if (s < loops) { if (!tail_n_[s]) { loop_[s].clear(); fat_[s] = avg_[s] = 0.f; mood_[s] = Mood(); mood_[s].turn = 0.31f * (float)s - (float)(int)(0.31f * (float)s); } tail_n_[s] = kTail; }   // a loop that joins starts empty
       else if (tail_n_[s] > 0) tail_n_[s]--;                                                                    // one that leaves fades out
       if (!tail_n_[s]) { if (s < shown_) publish(s, 0.f); continue; }
       rf::Loop &L = loop_[s];
       const SideSettings &v = set.side[s];
-      const float want = (float)v.delaySteps * grid, most = (float)L.dl.cap - 64.f;
-      L.gain = gain;
+      const Mood &m = mood_[s];
+      const float want = (float)v.delaySteps * grid * m.stretch, most = (float)L.dl.cap - 64.f;
+      L.gain = gain * m.lift;
       L.delay = want < most ? want : most;
       L.semis = (float)v.note + 12.f * (float)v.octave;
       L.stopped = !v.on || s >= loops;
-      L.ring = v.ring; L.reverb = v.reverb; L.compStep = v.comp;
+      L.ring = v.ring + m.ring; L.reverb = v.reverb + m.reverb; L.compStep = v.comp;
       L.filterHarm = v.overtone; L.glideStep = v.glide;
       L.block(kBlock / 2);
       meters[s].clamped = want > most;
@@ -360,6 +364,48 @@ class Engine {
     return c;
   }
 
+  // Restless.  After Ashby's homeostat, which Roland Kayn's cybernetic music leans on: a loop that has sat
+  // in one state for a while gives it up, takes a new carrier pitch and a new length, and settles somewhere
+  // else.  And slow hands: neighbours ride each other's ring modulator and reverb over a minute or so,
+  // faster while the one they listen to swells.  All of it is laid over the settings, never written to them.
+  void roam(int loops) {
+    const float dt = (float)kBlock / (float)kCore, r = w2::clampf(set.restless, 0.f, 1.f);
+    restS_ += (r - restS_) * (dt / 0.3f);
+    if (r <= 0.f && restS_ < 1e-3f) {
+      if (restS_ > 0.f) { restS_ = 0.f; for (auto &m : mood_) { const float x = m.turn; m = Mood(); m.turn = x; } }
+      return;
+    }
+    static const float kLength[] = {0.5f, 0.625f, 0.75f, 0.875f, 1.125f, 1.25f, 1.375f, 1.5f};
+    for (int s = 0; s < loops; s++) {
+      Mood &m = mood_[s];
+      const float e = loop_[s].env();
+      m.now += (e - m.now) * (dt / 1.f); m.usual += (e - m.usual) * (dt / 12.f);
+      const bool sounding = m.usual > 0.002f, calm = std::fabs(m.now - m.usual) < (0.25f + 0.25f * restS_) * m.usual + 0.002f;
+      m.calm = !sounding ? 0.f : calm ? m.calm + dt : m.calm > 1.5f * dt ? m.calm - 1.5f * dt : 0.f;
+      if (r > 0.f && m.calm > m.patience * (3.2f - 2.4f * r)) {        // 25 s or so when a little restless, 6 to 13 s at the top
+        m.calm = 0.f; m.patience = 8.f + 8.f * chance(); moves_++;
+        loop_[s].retune();
+        // back home every third time or so; far lengths only when very restless
+        const int k = (int)(chance() * 7.999f);
+        m.aim = chance() < 0.3f ? 1.f : 1.f + (kLength[k] - 1.f) * (r < 0.5f ? 0.5f : 1.f);
+      }
+      const float aim = r > 0.f ? m.aim : 1.f;
+      m.glide += (aim - m.glide) * (dt / 1.5f); m.stretch += (m.glide - m.stretch) * (dt / 1.5f);   // like a hand on the tape speed
+      // a loop that is sinking gets a little more, one that shouts a little less
+      const float want = sounding ? w2::clampf(1.f + 1.5f * (0.06f - m.usual), 0.9f, 1.09f) : 1.f;
+      m.lift += (1.f + (want - 1.f) * restS_ - m.lift) * (dt / 4.f);
+    }
+    for (int s = 0; s < loops; s++) {
+      Mood &m = mood_[s];
+      const Mood &n = mood_[(s + 1) % loops], &o = mood_[(s + loops - 1) % loops];
+      const float lean = w2::clampf((n.now - n.usual) / (n.usual + 0.02f), -1.f, 1.f);
+      m.turn += dt * (0.011f + 0.0037f * (float)s) * (1.f + lean) * (0.5f + restS_);   // 25 s to 3 min a round
+      if (m.turn >= 1.f) m.turn -= 1.f;
+      m.ring = 0.38f * restS_ * sine_.at(m.turn); m.reverb = 0.3f * restS_ * sine_.at(o.turn);
+    }
+  }
+  float chance() { dice_ ^= dice_ << 13; dice_ ^= dice_ >> 17; dice_ ^= dice_ << 5; return (float)(dice_ >> 8) * (1.f / 16777216.f); }
+
   // The Blippoo's hand on the pin board.  Half way up its bits pull pins out and push them back in; from
   // there on its steps also carry them over to other loops.
   void movePins(int loops) {
@@ -443,6 +489,8 @@ class Engine {
   Matrix liveKind_{}; Amounts liveAmount_{};
   struct Gains { float tone[kNodes] = {}, fm[kNodes] = {}, feed[kNodes] = {}, gain = 1.f, gainT = 1.f, pitch = 0.f, ratio = 1.f, time = 0.f; };
   Gains gains_[kMaxLoops];
+  struct Mood { float now = 0.f, usual = 0.f, calm = 0.f, patience = 10.f, aim = 1.f, glide = 1.f, stretch = 1.f, lift = 1.f, ring = 0.f, reverb = 0.f, turn = 0.f; };
+  Mood mood_[kMaxLoops]; float restS_ = 0.f; uint32_t dice_ = 0x9e3779b9; int moves_ = 0;
   float crossS_ = 0.f, fat_[kNodes] = {}, avg_[kNodes] = {}, push_[kNodes] = {}, swell_[kNodes] = {}, norm_[kNodes] = {}, there_[kNodes] = {};
   float pan_[kMaxLoops][2] = {}, panS_[kMaxLoops][2] = {}; bool placed_ = false;
   int rate_ = kCore, latency_ = kBlock, fill_ = 0, underruns_ = 0;

@@ -1,4 +1,6 @@
 // Checks the plugin engine against the Wingie2 app itself, and the sample-rate conversion.
+#include <thread>
+#include <tuple>
 #include "../../../tests/sim.h"
 #include "../source/Engine.h"
 #include <cstdlib>
@@ -199,6 +201,22 @@ static void loops() {
     printf("8 loops, all connected: %.1f %% of one core\n", 5 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()); }
 }
 
+// ------------------------------------------------------------------ restless
+static void restless() {
+  auto go = [](float r, double sec, bool pins) {   // a sound for 5 seconds, then nothing: what do the loops make of it?
+    auto e = many(3, pins ? 0.5f : 0.f, 0.3f, rfp::RING); e->set.mix = 1; e->set.gain = 0.6f; e->set.restless = r; e->set.side[0].delaySteps = 4;
+    Run a = play(*e, 5, true), b = play(*e, sec, false); return std::tuple{std::move(b), e->moves(), std::move(e)}; };
+  // how far the pitch content of ten seconds is from the ten before: crude, counts sign changes and level
+  auto change = [](const std::vector<float> &v) { double sum = 0, was = 0; int n = 0; for (size_t i = v.size() / 3; i + 220500 <= v.size(); i += 220500) { int z = 0; for (size_t k = i + 1; k < i + 220500; k++) z += (v[k] > 0) != (v[k - 1] > 0); const double p = std::log2(z + 1.0); if (n++) sum += std::fabs(p - was); was = p; } return sum / (n - 1); };
+  std::vector<std::thread> t; double moved[3] = {}, level[3] = {}; int moves[3] = {}; bool fine[3] = {};
+  for (int i = 0; i < 3; i++) t.emplace_back([&, i] { auto [r, m, e] = go(0.5f * (float)i, 90, false); moved[i] = change(r.o[2]); level[i] = rms(r.o[2], r.o[2].size() / 2); moves[i] = m; fine[i] = true; for (auto &o : r.o) for (float x : o) fine[i] = fine[i] && std::isfinite(x) && std::fabs(x) <= 1.f; });
+  for (auto &x : t) x.join();
+  for (int i = 0; i < 3; i++) { printf("restless %.1f: %d moves, change %.4f, level %.3f\n", 0.5 * i, moves[i], moved[i], level[i]); CHECK(fine[i], "bad samples"); CHECK(level[i] > 0.003, "died out %g", level[i]); }
+  CHECK(moves[0] == 0, "moves at zero"); CHECK(moves[1] > 2 && moves[2] > moves[1], "%d %d", moves[1], moves[2]); CHECK(moved[1] > 2 * moved[0] && moved[2] > 2 * moved[0], "no livelier");
+  { // turned back to zero it does as it is told again: the set delay time, the set ring and reverb
+    auto e = many(2, 0.f, 0.3f, rfp::RING); e->set.restless = 1; play(*e, 20, true); e->set.restless = 0; play(*e, 12, true);
+    const float want = 8 * 60 / e->set.bpm / 8; CHECK(std::fabs(e->meters[0].delaySeconds.load() - want) < 1e-4, "%g %g", e->meters[0].delaySeconds.load(), want); const int m = e->moves(); play(*e, 20, false); CHECK(e->moves() == m, "still moving"); }
+}
 // ------------------------------------------------------------------ the Blippoo
 static void blippoo() {
   const int B = rfp::Engine::kBlipOut;
@@ -272,7 +290,7 @@ static void blippoo() {
 }
 
 int main() {
-  sameAsWingie(); rates(); tempo(); robust(); loops(); blippoo();
+  sameAsWingie(); rates(); tempo(); robust(); loops(); restless(); blippoo();
   printf("%d/%d checks passed\n", ok, ok + bad);
   return bad ? 1 : 0;
 }

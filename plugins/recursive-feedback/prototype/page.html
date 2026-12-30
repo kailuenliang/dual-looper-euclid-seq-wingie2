@@ -66,7 +66,7 @@ const BLIP=['rate1','rate2','chaos','lock','body','pitch','pins','level','gate',
 const SCALES=[['free','',[]],['major','equal',[0,200,400,500,700,900,1100]],['minor','equal',[0,200,300,500,700,800,1000]],['major pentatonic','equal',[0,200,400,700,900]],['minor pentatonic','equal',[0,300,500,700,1000]],['just major','just intonation',[0,203.91,386.31,498.04,701.96,884.36,1088.27]],['just minor','just intonation',[0,203.91,315.64,498.04,701.96,813.69,1017.6]],['harmonic series','just intonation',[0,203.91,386.31,551.32,701.96,840.53,968.83,1088.27]],['gong','chinese',[0,203.91,407.82,701.96,905.87]],['shang','chinese',[0,203.91,498.04,701.96,996.09]],['jue','chinese',[0,294.13,498.04,792.18,996.09]],['zhi','chinese',[0,203.91,498.04,701.96,905.87]],['yu','chinese',[0,294.13,498.04,701.96,996.09]],['guqin, just','chinese',[0,203.91,386.31,701.96,884.36]],['twelve lü','chinese',[0,113.69,203.91,317.6,407.82,521.51,611.73,701.96,815.64,905.87,1019.55,1109.78]]];   // name, family, cents above the root: the same list as kScales
 function fresh(){
   const steps=[8,8,6,10,7,12,5,14], notes=[0,0,7,0,4,7,0,2], oct=[0,0,0,-1,0,-1,1,0];
-  return {mix:.5,gain:.6,feed:.82,mono:true,bpm:120,loops:4,cross:.4,character:.3,patch:0,outputs:0,
+  return {mix:.5,gain:.6,feed:.82,mono:true,bpm:120,loops:4,cross:.4,character:.3,restless:.4,patch:0,outputs:0,
     links:[...Array(N)].map(()=>Array(N).fill(0)),amount:[...Array(N)].map(()=>Array(N).fill(1)),
     side:steps.map((d,s)=>({on:true,input:true,note:notes[s],octave:oct[s],delay:d,ring:.5,reverb:.6,comp:1,overtone:0,glide:1})),
     blip:{on:false,seen:false,rate1:.41,rate2:.45,chaos:.5,lock:0,body:.2,pitch:.5,pins:0,level:.6,gate:0,root:0,scale:0,own:0,to:Array(N).fill(0),toAmount:Array(N).fill(1),from:Array(N).fill(0),fromAmount:Array(N).fill(1)},
@@ -76,7 +76,7 @@ function fresh(){
 function adopt(o){
   const d=fresh(), num=(v,a,b,x)=>typeof v==='number'&&isFinite(v)?Math.min(b,Math.max(a,v)):x, int=(v,a,b,x)=>Math.round(num(v,a,b,x)), yes=(v,x)=>typeof v==='boolean'?v:x;
   if(!o||typeof o!=='object')return d;
-  for(const k of ['mix','gain','feed','cross','character'])d[k]=num(o[k],0,1,d[k]);
+  for(const k of ['mix','gain','feed','cross','character','restless'])d[k]=num(o[k],0,1,d[k]);
   d.mono=yes(o.mono,d.mono);d.bpm=num(o.bpm,20,300,d.bpm);d.loops=int(o.loops,2,8,d.loops);d.patch=int(o.patch,0,3,d.patch);d.outputs=int(o.outputs,0,1,d.outputs);
   d.links=d.links.map((r,a)=>r.map((_,b)=>a===b?0:int(o.links?.[a]?.[b],0,6,0)));
   d.amount=d.amount.map((r,a)=>r.map((_,b)=>num(o.amount?.[a]?.[b],0,1,1)));
@@ -99,7 +99,7 @@ const separate=()=>S.outputs===1&&(!ctx||outs()>=S.loops);
 // the first of the Blippoo's two outputs, counted from 0: with the mix, or the next free pair on the card
 const blipAt=()=>{const c=separate()?S.loops:2;return S.blip.own&&ctx&&c+2<=outs()?c:0;};
 function send(){
-  const t=S.tune, p=[S.mix,S.gain,S.feed,+S.mono,S.bpm,S.loops,S.cross,S.character,...TUNE.map(q=>t[q[0]]),0,0];
+  const t=S.tune, p=[S.mix,S.gain,S.feed,+S.mono,S.bpm,S.loops,S.cross,S.character,...TUNE.map(q=>t[q[0]]),S.restless,0];
   for(const d of S.side)p.push(+d.on,+d.input,d.note,d.octave,d.delay,d.ring,d.reverb,d.comp,d.overtone,d.glide);
   p.push(...matrix().flat(),...(S.patch===3?S.amount.flat():Array(64).fill(1)));
   const b=S.blip;p.push(+b.on,...BLIP.map(k=>b[k]),b.scale,...b.to,...b.toAmount,...b.from,...b.fromAmount);
@@ -210,9 +210,10 @@ function knob(name,key,x,say,reset,help,{o=()=>S,parent=panel,y=466,mid=key,size
     val.textContent=name+'\n'+say(v);c.setAttribute('aria-valuenow',Math.round(v*100));});
 }
 knob('cross','cross',RX,pct,0,'How strongly the loops act on each other. Drag up and down; double-click for zero.');
-knob('character','character',RX+92,v=>v<.34?'slow':v<.67?'between':'fast',.3,'Slow: swells push neighbours down and drift their pitch. Fast: loops modulate each other at audio speed.');
+knob('restless','restless',RX+132,v=>v<.01?'off':pct(v),.4,'Loops that have settled move on: a new pitch, a new length. And they slowly ride each other\'s ring mod and reverb. At zero they stay as you set them.');
+knob('character','character',RX+64,v=>v<.34?'slow':v<.67?'between':'fast',.3,'Slow: swells push neighbours down and drift their pitch. Fast: loops modulate each other at audio speed.');
 [['mix','mix',pct,.5,'Dry input against the loops. Both are full in the middle.'],['gain','gain',v=>'x'+(v*3.5).toFixed(1),.6,'How much comes back round the loops. Low dies away, high keeps going.'],['feed','feed',pct,.82,'How much of the input goes into the loops.']].forEach(([k,t,f,r,help],i)=>{
-  const x=RX+190+i*40;slider({mix:'mix',gain:'loop gain',feed:'input feed'}[k],0,1,.01,()=>S[k],v=>S[k]=v,f,[x+5,540],{cls:'fader',reset:r,help,mid:k});
+  const x=RX+206+i*36;slider({mix:'mix',gain:'loop gain',feed:'input feed'}[k],0,1,.01,()=>S[k],v=>S[k]=v,f,[x+5,540],{cls:'fader',reset:r,help,mid:k});
   const v=text('',x-5,541);v.style.cssText+=';width:40px;text-align:center;white-space:pre';shows.push(()=>v.textContent=t+'\n'+f(S[k]));});
 
 // ---- the loops: a sleeve of nested frames; each wavy square inside is one trip through the delay, newest in the middle
@@ -407,7 +408,7 @@ function look(){
 // ---- MIDI.  The round button switches mapping on: click a control, move a knob or hit a pad.  The names
 // are the plugin's parameter names, so both can read the same mapping file.
 let MAP=[],mapping=false,picked=null,midiIn=null,lastSeen='',lastValue={};
-const goodId=t=>typeof t==='string'&&(/^(mix|gain|feed|cross|character|loops|patch|outputs|mono|bpm|brush|play|record|clearpins|clearloops)$/.test(t)||t==='blipon'||t==='blipown'||t==='blipscale'||BLIP.some(k=>t==='blip'+k)||/^[LR3-8](on|input|note|octave|delay|ring|reverb|comp|overtone|glide|retune|clear)$/.test(t)||(/^pin[1-9][1-9]$/.test(t)&&t[3]!==t[4])||TUNE.some(q=>t==='tune.'+q[0])||/^(sync|midi)$/.test(t));   // the last two only do something in the plugin
+const goodId=t=>typeof t==='string'&&(/^(mix|gain|feed|cross|character|restless|loops|patch|outputs|mono|bpm|brush|play|record|clearpins|clearloops)$/.test(t)||t==='blipon'||t==='blipown'||t==='blipscale'||BLIP.some(k=>t==='blip'+k)||/^[LR3-8](on|input|note|octave|delay|ring|reverb|comp|overtone|glide|retune|clear)$/.test(t)||(/^pin[1-9][1-9]$/.test(t)&&t[3]!==t[4])||TUNE.some(q=>t==='tune.'+q[0])||/^(sync|midi)$/.test(t));   // the last two only do something in the plugin
 function adoptMap(o){
   if(!o||o.type!=='recursive-feedback-midi'||!Array.isArray(o.map))return null;
   const whole=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b,ids=new Set();
@@ -419,7 +420,7 @@ try{MAP=adoptMap(JSON.parse(localStorage.getItem('rf-midi')))||[];}catch{}
 // What a mapped control is: [kind, lowest, highest, read, write]
 function target(id){
   const set=(o,k,...m)=>[...m,()=>o[k],v=>{o[k]=v;}];
-  if(['mix','gain','feed','cross','character'].includes(id))return set(S,id,'turn',0,1);
+  if(['mix','gain','feed','cross','character','restless'].includes(id))return set(S,id,'turn',0,1);
   if(id==='bpm')return ['turn',20,300,()=>S.bpm,v=>S.bpm=Math.round(v)];
   if(id==='loops')return set(S,'loops','pick',2,8);
   if(id==='outputs')return set(S,'outputs','pick',0,1);
