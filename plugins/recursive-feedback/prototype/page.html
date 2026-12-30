@@ -196,22 +196,22 @@ cells(KINDS.slice(1),()=>brush-1,i=>brush=i+1,[RX,364,300,26],{pics:KINDS.slice(
 KINDS.slice(1).forEach((k,i)=>{const t=text(k,RX+i*50,391);t.style.width='50px';t.style.textAlign='center';});
 cells(PATCHES,()=>S.patch,choosePatch,[RX,414,300,26],{pics:PATCHES,name:'patch',mid:'patch',help:'Ring: each loop acts on the next. Pairs: 1 and 2, 3 and 4. All: everyone on everyone. Own: what you painted.'});
 PATCHES.forEach((k,i)=>{const t=text(k,RX+i*75,441);t.style.width='75px';t.style.textAlign='center';});
-function knob(name,key,x,say,reset,help,{o=()=>S,parent=panel,y=466,mid=key,size=72}={}){
-  const c=el('canvas','',parent,[x,y,size,size]);c.width=c.height=216;c.mid=mid;c.tabIndex=0;for(const [k,v] of [['role','slider'],['aria-label',name],['aria-valuemin',0],['aria-valuemax',100]])c.setAttribute(k,v);tip(c,help);c.style.touchAction='none';c.style.cursor='ns-resize';
-  const val=text('',x+size/2-46,y+size+3,parent);val.style.cssText+=';width:92px;text-align:center;white-space:pre';
+function knob(name,key,x,say,reset,help,{o=()=>S,parent=panel,y=466,mid=key,size=56}={}){
+  const c=el('canvas','',parent,[x,y+(72-size)/2,size,size]);c.width=c.height=216;c.mid=mid;c.tabIndex=0;for(const [k,v] of [['role','slider'],['aria-label',name],['aria-valuemin',0],['aria-valuemax',100]])c.setAttribute(k,v);tip(c,help);c.style.touchAction='none';c.style.cursor='ns-resize';
+  const val=text('',x+size/2-46,y+75,parent);val.style.cssText+=';width:92px;text-align:center;white-space:pre';
   const set=v=>{o()[key]=Math.min(1,Math.max(0,v));changed();};
   c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);const y=e.clientY,v=o()[key];c.onpointermove=m=>set(v+(y-m.clientY)/(m.shiftKey?800:200));};
   c.onpointerup=c.onpointercancel=()=>c.onpointermove=null;c.ondblclick=()=>set(reset);
   c.onkeydown=e=>{const d={ArrowUp:.02,ArrowRight:.02,ArrowDown:-.02,ArrowLeft:-.02}[e.key];if(d){e.preventDefault();set(o()[key]+d);}};
   shows.push(()=>{const v=o()[key],g=c.getContext('2d'),a=Math.PI*(1.25+v*1.5),z=216/72;g.setTransform(z,0,0,z,0,0);g.clearRect(0,0,72,72);g.translate(36,36);g.strokeStyle=LINE;
-    g.lineWidth=1.3;g.beginPath();g.arc(0,0,24,0,7);g.stroke();
+    g.lineWidth=1.3*72/size;g.beginPath();g.arc(0,0,24,0,7);g.stroke();
     g.beginPath();g.moveTo(0,0);g.lineTo(24*Math.sin(a),-24*Math.cos(a));g.stroke();
-    if(v>0){g.lineWidth=3;g.beginPath();g.arc(0,0,33,Math.PI*.75,Math.PI*(.75+1.5*v));g.stroke();}
+    if(v>0){g.lineWidth=2.6*72/size;g.beginPath();g.arc(0,0,33,Math.PI*.75,Math.PI*(.75+1.5*v));g.stroke();}
     val.textContent=name+'\n'+say(v);c.setAttribute('aria-valuenow',Math.round(v*100));});
 }
 knob('cross','cross',RX,pct,0,'How strongly the loops act on each other. Drag up and down; double-click for zero.');
-knob('restless','restless',RX+132,v=>v<.01?'off':pct(v),.4,'Loops that have settled move on: a new pitch, a new length. And they slowly ride each other\'s ring mod and reverb. At zero they stay as you set them.');
-knob('character','character',RX+64,v=>v<.34?'slow':v<.67?'between':'fast',.3,'Slow: swells push neighbours down and drift their pitch. Fast: loops modulate each other at audio speed.');
+knob('restless','restless',RX+136,v=>v<.01?'off':pct(v),.4,'Loops that have settled move on: a new pitch, a new length. And they slowly ride each other\'s ring mod and reverb. At zero they stay as you set them.');
+knob('character','character',RX+68,v=>v<.34?'slow':v<.67?'between':'fast',.3,'Slow: swells push neighbours down and drift their pitch. Fast: loops modulate each other at audio speed.');
 [['mix','mix',pct,.5,'Dry input against the loops. Both are full in the middle.'],['gain','gain',v=>'x'+(v*3.5).toFixed(1),.6,'How much comes back round the loops. Low dies away, high keeps going.'],['feed','feed',pct,.82,'How much of the input goes into the loops.']].forEach(([k,t,f,r,help],i)=>{
   const x=RX+206+i*36;slider({mix:'mix',gain:'loop gain',feed:'input feed'}[k],0,1,.01,()=>S[k],v=>S[k]=v,f,[x+5,540],{cls:'fader',reset:r,help,mid:k});
   const v=text('',x-5,541);v.style.cssText+=';width:40px;text-align:center;white-space:pre';shows.push(()=>v.textContent=t+'\n'+f(S[k]));});
@@ -266,7 +266,7 @@ const speed=v=>{const f=.1*2**(15.6*v);return f<10?f.toFixed(1)+' Hz':f<1000?Mat
  ['gate','gate',v=>v<.005?'off':v<.35?'pluck':v<.7?'drop':'long',0,'A low pass gate, West Coast style. Each click strikes a note that gets darker as it dies away. Turn it up for longer notes.'],
  ['pins','pins',v=>v<.01?'still':v<=.5?'in, out':'wander',0,'The rungler plays the pin board. Half way: pins jump out and back in. Full: they also move to other loops. Needs some cross.'],['level','level',pct,.6,'How loud it is, and how much its pins send.'],
  ['root','root',v=>S.blip.scale?NOTES[Math.round(v*11)]:'-',0,'The home note of the scale.']]
- .forEach(([n,k,f,r,help],i)=>knob(n,k,40+i*72,f,r,help,{o:()=>S.blip,parent:blip,y:632,mid:'blip'+k}));
+ .forEach(([n,k,f,r,help],i)=>knob(n,k,40+i*74,f,r,help,{o:()=>S.blip,parent:blip,y:632,mid:'blip'+k}));
 cells(['with the mix','own output'],()=>S.blip.own,i=>S.blip.own=i,[780,644,220,28],{parent:blip,name:'Blippoo output',mid:'blipown',pics:['mix','own2'],help:'With the mix, or on two outputs of its own after the ones the loops use.'});
 text('output',780,626,blip);const mixT=text('mix',780,674,blip),ownT=text('own',890,674,blip);for(const t of [mixT,ownT])t.style.cssText+=';width:110px;text-align:center';shows.push(()=>ownT.textContent=blipAt()?`${blipAt()+1} + ${blipAt()+2}`:'own');
 button('Blippoo on or off',[780,700,46,28],()=>{S.blip.on=!S.blip.on;changed();},{pic:'own3',parent:blip,on:()=>S.blip.on,mid:'blipon',help:'Off: silent, and it lets go of the pins.'});{const t=text('on',780,730,blip);t.style.cssText+=';width:46px;text-align:center';}
