@@ -3,3 +3,5 @@ tests/out/
 .DS_Store
 *.bin.bak
 wingie2-stock-backup.bin
+plugins/*/dist/
+plugins/*/build/

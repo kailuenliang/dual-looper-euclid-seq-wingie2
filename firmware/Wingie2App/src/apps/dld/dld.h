@@ -525,7 +525,7 @@ class DualLoopingDelay {
            "An envelope follower turns the loop down as it gets louder, and each swell retunes the ring mod carrier to a new pitch. "
            "Keys = carrier pitch (octave switch +-12). Mix fader = dry/loop, middle fader = loop gain (low dies away, high keeps going), "
            "third fader = how much comes in. Tap Mode = CLOSE INPUT (the loop plays on its own). Mode + C PLAY (loop on/off), "
-           "Mode + D# CLEAR, Mode + E COMP (light, medium, hard, max), Mode + A RND (retune now), Mode + B MONO. Mode + middle fader = delay time on the 1/8-beat grid, "
+           "Mode + D# CLEAR, Mode + E COMP (light, medium, hard, max), Mode + A RND (retune now), Mode + B MONO (on by default here: both sides get the same input). Mode + F FILTER: the keys pick overtones 1-12 of the carrier for a resonant filter inside the loop (press the same key again to open it); Mode + F again = keys set the carrier. Mode + G GLIDE: the filter glides 2 s / 20 s / 60 s. Mode + middle fader = delay time on the 1/8-beat grid, "
            "Mode + Mix fader = ring mod amount (0 = plain echo, top = full ring mod), Mode + third fader = reverb amount. "
            "LEDs: yellow = running, white = compressor working hard, white blink = retune, off = stopped. Hold both 1 s (or both + right B again) to go back to the Dual Looper (the recursive sound fades out over 1.5 s).";
   }
@@ -541,7 +541,7 @@ class DualLoopingDelay {
   }
   // Mode + key in the alternate modes ("" = does nothing)
   static const char *altShiftLabel(int alt, int k) {
-    static const char *rf[12] = {"PLAY", "", "", "CLEAR", "COMP", "", "", "", "", "RND", "", "MONO L+R"};
+    static const char *rf[12] = {"PLAY", "", "", "CLEAR", "COMP", "FILTER", "", "GLIDE", "", "RND", "", "MONO L+R"};
     return alt == 2 ? rf[k % 12] : shiftLabel(k);
   }
   static const char *altFaderLabel(int alt, int i) {
@@ -580,8 +580,8 @@ class DualLoopingDelay {
     mix_.set(0.5f); fb_.set(0.5f); feed_.set(1.f);
     for (int s = 0; s < 2; s++) { timeD_[s].set(c_[s].length()); }
     static const int apLen[2][4] = {{113, 167, 241, 359}, {127, 179, 263, 331}};
-    for (int s = 0; s < 2; s++) { rl_[s].setup(&sine_, apMem_[s], apLen[s], 0x1234567u + 7919u * (uint32_t)s); rfNote_[s].set(0); }
-    rfOn_.set(false); rfGain_.set(0.f);
+    for (int s = 0; s < 2; s++) { rl_[s].setup(&sine_, apMem_[s], apLen[s], 0x1234567u + 7919u * (uint32_t)s); rfNote_[s].set(0); rfFilt_[s].set(0); rfGlide_[s].set(1); rfFiltKeys_[s] = false; }
+    rfOn_.set(false); rfGain_.set(0.f); rfMono_.set(true);
     for (int s = 0; s < 2; s++) { rfRing_[s].set(0.5f); rfRev_[s].set(0.6f); rfComp_[s].set(1); }
   }
 
@@ -594,6 +594,7 @@ class DualLoopingDelay {
       if (mode_[s].released) modeUpAt_[s] = p.ms;
       // a press that comes right after a release (< 60 ms) is the same press with a contact
       // or wiring glitch in it: keep it as one hold, so Mode + key can never turn into a tap
+      if (!mode_[s].down) { fbAtPress_[s] = p.fader[w2::DECAY]; mixAtPress_[s] = p.fader[w2::MIX]; feedAtPress_[s] = p.fader[w2::VOLUME]; }   // where the faders were when Mode went down
       if (mode_[s].pressed && p.ms - modeUpAt_[s] >= 60) { shiftUsed_[s] = false; startActive_[s] = false; fbAtPress_[s] = p.fader[w2::DECAY]; mixAtPress_[s] = p.fader[w2::MIX]; feedAtPress_[s] = p.fader[w2::VOLUME]; }
       if (mode_[s].pressed && p.ms - modeUpAt_[s] < 60) { tapPending_[s] = false; mode_[s].downAt = downAtKeep_[s]; }
       if (mode_[s].pressed) downAtKeep_[s] = mode_[s].downAt;
@@ -664,7 +665,8 @@ class DualLoopingDelay {
           euOn_.set(false); rfOn_.set(true); blinkColor_ = w2::LED_PURPLE;
           fbCatch_ = mixCatch_ = feedCatch_ = false;   // the faders mean something new: no pick-up
           // start fresh: the looper's memory is erased and becomes the delay
-          for (int s = 0; s < 2; s++) { rfStop_[s].set(false); rfClosed_[s].set(false); }
+          for (int s = 0; s < 2; s++) { rfStop_[s].set(false); rfClosed_[s].set(false); rfFilt_[s].set(0); rfGlide_[s].set(1); rfFiltKeys_[s] = false; }
+          rfMono_.set(true);   // Recursive starts with the same (mono) input on both sides
         }
       }
       for (int s = 0; s < 2; s++) for (int k = 0; k < 12; k++) if (key_[s][k].pressed) { bothDone_ = true; shiftUsed_[0] = shiftUsed_[1] = true; }
@@ -696,7 +698,9 @@ class DualLoopingDelay {
         }
       } else if (!mode_[s].down) {
         for (int k = 0; k < 12; k++) if (key_[s][k].pressed) {
-          if (rf) rfNote_[s].set(k);   // Recursive: key = carrier pitch
+          if (rf && rfFiltKeys_[s]) {   // Recursive, FILTER keys: key = overtone 1..12 (again = open)
+            rfFilt_[s].set(rfFilt_[s].get() == k + 1 ? 0 : k + 1);
+          } else if (rf) rfNote_[s].set(k);   // Recursive: key = carrier pitch
           else if (euOn_.get()) euclidKey(s, k, p.ms);
           else beats_[s] = k + 1;   // time = 1..12 beats
         }
@@ -761,6 +765,7 @@ class DualLoopingDelay {
         if (rt != lastRetunes_[s]) { lastRetunes_[s] = rt; retuneUntil_[s] = p.ms + 60; }
         if (rfStop_[s].get()) c = w2::LED_RED;
         else if ((int32_t)(retuneUntil_[s] - p.ms) > 0) c = w2::LED_WHITE;
+        else if (rfFiltKeys_[s]) c = w2::LED_PURPLE;   // keys are playing the FILTER
         else c = rl_[s].pubComp.get() < 0.6f ? w2::LED_WHITE : w2::LED_YELLOW;
       }
       else if (stop_[s].get()) c = w2::LED_RED;   // stopped: LED off
@@ -870,7 +875,7 @@ class DualLoopingDelay {
     uint8_t m;
     while (cmds_.pop(m)) {}   // looper commands don't apply here
     const float mixT = mix_.get(), feed = feed_.get(), gain = rfGain_.get();
-    const bool mono = mono_.get();
+    const bool mono = rfMono_.get();   // Recursive has its own MONO, on by default
     bool closed[2];
     for (int s = 0; s < 2; s++) {
       rf::Loop &L = rl_[s];
@@ -883,6 +888,7 @@ class DualLoopingDelay {
       L.semis = (float)rfNote_[s].get() + 12.f * (float)transpose_[s].get();
       L.stopped = rfStop_[s].get();
       L.ring = rfRing_[s].get(); L.reverb = rfRev_[s].get(); L.compStep = rfComp_[s].get();
+      L.filterHarm = rfFilt_[s].get(); L.glideStep = rfGlide_[s].get();
       L.block(n / 2);
       closed[s] = rfClosed_[s].get();
     }
@@ -927,6 +933,11 @@ class DualLoopingDelay {
       t.str("  ring ").num((int)(rfRing_[side].get() * 100.f + 0.5f)).str("%  reverb ").num((int)(rfRev_[side].get() * 100.f + 0.5f))
        .str("%  comp ").str(cn[rfComp_[side].get() % rf::kCompSteps]).str(" ").fixed(rf::dbf(L.pubComp.get()), 1).str(" dB");
       t.str("  gain ").fixed(rfGain_.get(), 1);
+      { static const char *gl[3] = {"2 s", "20 s", "60 s"};
+        int h = rfFilt_[side].get(); float fhz = L.pubFilterHz.get();
+        if (h > 0) t.str("  filter overtone ").num(h).str(" -> ").num((int)(fhz + 0.5f)).str(" Hz (glide ").str(gl[rfGlide_[side].get() % 3]).str(")");
+        else if (fhz > 0) t.str("  filter opening");
+        if (rfFiltKeys_[side]) t.str("  [keys = FILTER]"); }
       if (fbCatch_) t.str(" (middle fader: pass ").num((int)(fbFader_ * 100.f + 0.5f)).str("% to change)");
       if (rfClosed_[side].get()) t.str("  input closed");
       if (rfStop_[side].get()) t.str("  STOPPED");
@@ -999,7 +1010,7 @@ class DualLoopingDelay {
     if (rfOn_.get()) {
       uint32_t cap = pubRfCap_[0].get() < pubRfCap_[1].get() ? pubRfCap_[0].get() : pubRfCap_[1].get();
       t.str("RECURSIVE  |  ping ").num((int)(60000.f / pingMs_ + 0.5f)).str(" bpm  |  delay up to ")
-       .fixed(cap / rf::kRate, 2).str(" s per side  |  input ").str(mono_.get() ? "mono" : "stereo");
+       .fixed(cap / rf::kRate, 2).str(" s per side  |  input ").str(rfMono_.get() ? "mono" : "stereo");
       return;
     }
     if (euOn_.get()) t.str("EUCLID  |  ");
@@ -1029,8 +1040,10 @@ class DualLoopingDelay {
       case 0: rfStop_[s].set(!rfStop_[s].get()); break;                      // PLAY: loop on/off
       case 3: rfClearReq_[s].set(rfClearReq_[s].get() + 1); break;          // CLEAR
       case 4: rfComp_[s].set((rfComp_[s].get() + 1) % rf::kCompSteps); break;   // COMP: light > medium > hard > very hard
+      case 5: rfFiltKeys_[s] = !rfFiltKeys_[s]; break;                       // FILTER: keys pick overtones / carrier
+      case 7: rfGlide_[s].set((rfGlide_[s].get() + 1) % 3); break;          // GLIDE: 2 s > 20 s > 60 s
       case 9: rfRndReq_[s].set(rfRndReq_[s].get() + 1); break;               // RND: retune now
-      case 11: mono_.set(!mono_.get()); break;                               // MONO L+R
+      case 11: rfMono_.set(!rfMono_.get()); break;                           // MONO L+R (Recursive's own)
       default: break;                                                        // the other keys do nothing here
     }
   }
@@ -1126,6 +1139,8 @@ class DualLoopingDelay {
   float apMem_[2][900];
   w2::Shared<bool> rfOn_, rfStop_[2], rfClosed_[2];
   w2::Shared<int32_t> rfClearReq_[2], rfRndReq_[2], rfNote_[2];
+  w2::Shared<int32_t> rfFilt_[2], rfGlide_[2];   // FILTER overtone (0 = open), glide step
+  bool rfFiltKeys_[2] = {false, false};          // control core: keys pick filter overtones
   w2::Shared<float> rfTime_[2], rfGain_, rfRing_[2], rfRev_[2];
   w2::Shared<int32_t> rfComp_[2];
   w2::Shared<uint32_t> pubRfCap_[2];
@@ -1146,6 +1161,7 @@ class DualLoopingDelay {
   w2::Shared<float> mix_, fb_, feed_, timeD_[2];
   w2::Shared<int32_t> ageMs_, pubQuality_;
   w2::Shared<bool> mono_, autoRnd_[2];
+  w2::Shared<bool> rfMono_;   // Recursive only: both sides get L+R mixed (default on)
   w2::Shared<bool> euOn_, euTie_[2];
   w2::Shared<int32_t> transpose_[2];
   w2::Shared<bool> stop_[2];               // START/STOP per side

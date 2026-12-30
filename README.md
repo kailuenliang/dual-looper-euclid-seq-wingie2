@@ -23,6 +23,7 @@ before you flash it, and an illustrated **[instruction manual](docs/manual.html)
 | `firmware/Wingie2App/` | the Arduino sketch that runs the app on the Wingie2 (ESP32 + AC101 codec) |
 | `dist/` | ready-to-flash firmware images |
 | `tests/` | host tests: run the app off-line, check behaviour, render WAV files |
+| `plugins/recursive-feedback/` | the Recursive Feedback mode as a VST3 / Audio Unit plugin for Ableton Live: [install and use](plugins/recursive-feedback/INSTALL.md) |
 | `docs/` | instruction manual, hardware notes, screenshots |
 | `tools/` | scripts: emulator, firmware build, manual generator, OSC bridge for video software |
 
@@ -131,10 +132,18 @@ again) to go back to the Dual Looper.
 | Mode + MIX fader | ring mod amount: bottom = plain echo, top = full ring mod every pass (starts at 50%) |
 | Mode + third fader | reverb amount in the loop (starts at 60%) |
 | Mode + E | COMP: compression light → medium → hard → max (starts at medium) |
+| Mode + F | FILTER: the keys switch to playing a resonant filter inside the loop (LED purple). Key 1-12 = overtone 1-12 of the carrier note; the same key again opens the filter. Mode + F again = keys set the carrier |
+| Mode + G | GLIDE: how slowly the filter moves to a new overtone, 2 s → 20 s → 60 s (starts at 20 s) |
 | Mode + C | PLAY: loop on/off (off = LED off) |
 | Mode + D# | CLEAR: silence the loop |
 | Mode + A | RND: retune the carrier now |
-| Mode + B | MONO L+R |
+| Mode + B | MONO L+R: on by default here (both sides get the same input, L+R mixed); tap for stereo. Separate from the looper's MONO |
+
+**Slow filter drones (after Éliane Radigue):** she set her ARP 2500's oscillators once per
+piece and made all the movement by hand with filters picking out partials, very slowly. Here:
+turn the ring mod down (Mode + MIX fader), pick a carrier note, Mode + F, then press an overtone
+key and let the filter glide. Only the partials near the filter keep feeding back, so the loop
+settles into a singing overtone of the drone; overtones 2, 3, 4, 6 give octaves and fifths.
 
 **Starts fresh:** entering Recursive Feedback erases the looper's loops, and all of the memory
 becomes the delay (up to about 1.5 s per side). Going back to the Dual Looper starts fresh too: the

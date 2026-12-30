@@ -1,0 +1,17 @@
+#pragma once
+#include <stddef.h>
+extern "C" void *rf_alloc(size_t bytes);
+namespace std {
+template <class T> class vector {      // memory is never given back: the engine lives as long as the page
+ public:
+  vector() {}
+  vector(size_t n, T x) { assign(n, x); }
+  void assign(size_t n, T x) { if (n > room_) { v_ = (T *)rf_alloc(n * sizeof(T)); room_ = n; } n_ = n; for (size_t i = 0; i < n; i++) v_[i] = x; }
+  T &operator[](size_t i) { return v_[i]; }
+  T *data() { return v_; }
+  T *begin() { return v_; }
+  T *end() { return v_ + n_; }
+ private:
+  T *v_ = nullptr; size_t n_ = 0, room_ = 0;
+};
+}

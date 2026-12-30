@@ -1,0 +1,17 @@
+#pragma once
+namespace std {
+inline float fabs(float x) { return __builtin_fabsf(x); }
+inline double fabs(double x) { return __builtin_fabs(x); }
+inline float sqrt(float x) { return __builtin_sqrtf(x); }
+inline double sqrt(double x) { return __builtin_sqrt(x); }
+inline double ceil(double x) { return __builtin_ceil(x); }
+inline bool isfinite(float x) { return __builtin_isfinite(x); }
+inline double sin(double x) {
+  const double tau = 6.283185307179586;
+  x -= tau * __builtin_floor(x / tau + 0.5);
+  double t = x, s = x;
+  for (int k = 1; k < 14; k++) { t *= -x * x / ((2 * k) * (2 * k + 1)); s += t; }
+  return s;
+}
+inline double cos(double x) { return sin(x + 1.5707963267948966); }
+}
