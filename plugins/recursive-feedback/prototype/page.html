@@ -66,7 +66,7 @@ const BLIP=['rate1','rate2','chaos','lock','body','pitch','pins','level','gate',
 const SCALES=[['free','',[]],['major','equal',[0,200,400,500,700,900,1100]],['minor','equal',[0,200,300,500,700,800,1000]],['major pentatonic','equal',[0,200,400,700,900]],['minor pentatonic','equal',[0,300,500,700,1000]],['just major','just intonation',[0,203.91,386.31,498.04,701.96,884.36,1088.27]],['just minor','just intonation',[0,203.91,315.64,498.04,701.96,813.69,1017.6]],['harmonic series','just intonation',[0,203.91,386.31,551.32,701.96,840.53,968.83,1088.27]],['gong','chinese',[0,203.91,407.82,701.96,905.87]],['shang','chinese',[0,203.91,498.04,701.96,996.09]],['jue','chinese',[0,294.13,498.04,792.18,996.09]],['zhi','chinese',[0,203.91,498.04,701.96,905.87]],['yu','chinese',[0,294.13,498.04,701.96,996.09]],['guqin, just','chinese',[0,203.91,386.31,701.96,884.36]],['twelve lü','chinese',[0,113.69,203.91,317.6,407.82,521.51,611.73,701.96,815.64,905.87,1019.55,1109.78]]];   // name, family, cents above the root: the same list as kScales
 function fresh(){
   const steps=[8,8,6,10,7,12,5,14], notes=[0,0,7,0,4,7,0,2], oct=[0,0,0,-1,0,-1,1,0];
-  return {mix:.5,gain:.6,feed:.82,mono:true,bpm:120,loops:4,cross:.4,character:.3,restless:.4,patch:0,outputs:0,
+  return {mix:.5,gain:.6,feed:.82,mono:true,bpm:120,loops:4,cross:.4,character:.3,restless:.4,fade:false,patch:0,outputs:0,
     links:[...Array(N)].map(()=>Array(N).fill(0)),amount:[...Array(N)].map(()=>Array(N).fill(1)),
     side:steps.map((d,s)=>({on:true,input:true,note:notes[s],octave:oct[s],delay:d,ring:.5,reverb:.6,comp:1,overtone:0,glide:1})),
     blip:{on:false,seen:false,rate1:.41,rate2:.45,chaos:.5,lock:0,body:.2,pitch:.5,pins:0,level:.6,gate:0,root:0,scale:0,own:0,to:Array(N).fill(0),toAmount:Array(N).fill(1),from:Array(N).fill(0),fromAmount:Array(N).fill(1)},
@@ -77,7 +77,7 @@ function adopt(o){
   const d=fresh(), num=(v,a,b,x)=>typeof v==='number'&&isFinite(v)?Math.min(b,Math.max(a,v)):x, int=(v,a,b,x)=>Math.round(num(v,a,b,x)), yes=(v,x)=>typeof v==='boolean'?v:x;
   if(!o||typeof o!=='object')return d;
   for(const k of ['mix','gain','feed','cross','character','restless'])d[k]=num(o[k],0,1,d[k]);
-  d.mono=yes(o.mono,d.mono);d.bpm=num(o.bpm,20,300,d.bpm);d.loops=int(o.loops,2,8,d.loops);d.patch=int(o.patch,0,3,d.patch);d.outputs=int(o.outputs,0,1,d.outputs);
+  d.mono=yes(o.mono,d.mono);d.fade=yes(o.fade,d.fade);d.bpm=num(o.bpm,20,300,d.bpm);d.loops=int(o.loops,2,8,d.loops);d.patch=int(o.patch,0,3,d.patch);d.outputs=int(o.outputs,0,1,d.outputs);
   d.links=d.links.map((r,a)=>r.map((_,b)=>a===b?0:int(o.links?.[a]?.[b],0,6,0)));
   d.amount=d.amount.map((r,a)=>r.map((_,b)=>num(o.amount?.[a]?.[b],0,1,1)));
   d.side=d.side.map((x,s)=>{const q=o.side?.[s]||{};return {on:yes(q.on,x.on),input:yes(q.input,x.input),note:int(q.note,0,11,x.note),octave:int(q.octave,-1,1,x.octave),delay:int(q.delay,1,64,x.delay),
@@ -99,7 +99,7 @@ const separate=()=>S.outputs===1&&(!ctx||outs()>=S.loops);
 // the first of the Blippoo's two outputs, counted from 0: with the mix, or the next free pair on the card
 const blipAt=()=>{const c=separate()?S.loops:2;return S.blip.own&&ctx&&c+2<=outs()?c:0;};
 function send(){
-  const t=S.tune, p=[S.mix,S.gain,S.feed,+S.mono,S.bpm,S.loops,S.cross,S.character,...TUNE.map(q=>t[q[0]]),S.restless,0];
+  const t=S.tune, p=[S.mix,S.gain,S.feed,+S.mono,S.bpm,S.loops,S.cross,S.character,...TUNE.map(q=>t[q[0]]),S.restless,+S.fade];
   for(const d of S.side)p.push(+d.on,+d.input,d.note,d.octave,d.delay,d.ring,d.reverb,d.comp,d.overtone,d.glide);
   p.push(...matrix().flat(),...(S.patch===3?S.amount.flat():Array(64).fill(1)));
   const b=S.blip;p.push(+b.on,...BLIP.map(k=>b[k]),b.scale,...b.to,...b.toAmount,...b.from,...b.fromAmount);
@@ -121,6 +121,7 @@ const ART={
   play:'<path class="f" d="M4 2 14 8 4 14Z"/>',stop:'<path class="f" d="M3 3H13V13H3Z"/>',
   auto:'<path class="f" d="M3 3H13V13H3Z"/>',tone:'<path d="M1 8C3 1 6 1 8 8S13 15 15 8"/>',pitch:'<path d="M1 12 5 4 9 12 13 4 15 8"/>',level:'<path d="M2 3V13H14Z"/>',time:'<path d="M2 3V13M5 3V13M9 3V13M14 3V13"/>',feed:'<path d="M1 8H14M9 3 14 8 9 13"/>',
   ring:'<path d="M3 3H13V13H3ZM11 1 13 3 11 5"/>',pairs:'<path d="M1 5H5V11H1ZM11 5H15V11H11ZM5 8H11"/>',all:'<path d="M2 2H14V14H2ZM2 2 14 14M14 2 2 14"/>',own:'<path d="M2 14 4 9 11 2 14 5 7 12Z"/>',
+  fade:'<path d="M1 4C8 4 8 12 15 12M1 12C8 12 8 4 15 4"/>',
   mix:'<path d="M2 4 8 8 2 12M2 8H14"/>',own2:'<path d="M2 5H14M10 2 14 5 10 8M2 12H14M10 9 14 12 10 15"/>',own3:'<path d="M5 4A5.5 5.5 0 1 0 11 4M8 1V8"/>',
   loop:'<path d="M3 5H13V13H3V5L6 2M3 5 6 8"/>',input:'<path d="M1 8H9M5 4 9 8 5 12M13 2V14"/>',retune:'<path d="M8 1 15 8 8 15 1 8Z"/>',clear:'<path d="M3 3 13 13M13 3 3 13"/>',midi:'<circle cx="8" cy="8" r="7"/><path class="f" d="M3 7H5.4V9.4H3ZM10.6 7H13V9.4H10.6ZM6.8 3H9.2V5.4H6.8Z"/>'};
 const art=(n,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 16 16" aria-hidden="true">${ART[n]}</svg>`;
@@ -295,7 +296,8 @@ cells(['-12','0','+12'],()=>cur().octave+1,i=>cur().octave=i-1,[350,644,90,28],{
 cells(['open',...Array(12).keys()].map(v=>v==='open'?v:String(v+1)),()=>cur().overtone,i=>cur().overtone=i,[40,700,300,28],{...E,mid:L('overtone'),name:'filter overtone',help:'A resonant filter in the loop, tuned to an overtone of the carrier. The first cell is open: no filter.'}).firstChild.style.flex='0 0 42px';
 cells(['2s','20s','60s'],()=>cur().glide,i=>cur().glide=i,[350,700,90,28],{...E,mid:L('glide'),name:'glide',help:'How slowly the filter moves.'});
 [['delay',1,64,1,beats,8],['ring',0,1,.01,pct,.5],['reverb',0,1,.01,pct,.6]].forEach(([k,a,b,st,f,r],i)=>{const y=638+i*36,n=k==='ring'?'ring mod':k;
-  slider(n,a,b,st,()=>cur()[k],v=>cur()[k]=v,f,[480,y,260],{...E,reset:r,mid:L(k)});const v=T('',480,y-13);shows.push(()=>v.textContent=n+'  '+f(cur()[k]));});
+  slider(n,a,b,st,()=>cur()[k],v=>cur()[k]=v,f,[480,y,i?260:216],{...E,reset:r,mid:L(k)});const v=T('',480,y-13);shows.push(()=>v.textContent=n+'  '+f(cur()[k]));});
+button('keep the pitch when the delay time changes',[704,633,36,24],()=>{S.fade=!S.fade;changed();},{pic:'fade',parent:edit,on:()=>S.fade,mid:'fade',help:'For all loops. Off: a new delay time slides in like tape, and the pitch bends. On: it fades over, and the pitch stays.'});{const t=T('',744,638);shows.push(()=>t.textContent=S.fade?'fade':'tape');}
 cells(['light','med','hard','max'],()=>cur().comp,i=>cur().comp=i,[780,644,220,28],{...E,mid:L('comp'),name:'compressor',help:'Keeps the loop from running away.'});
 [['loop',()=>{cur().on=!cur().on;changed();},()=>cur().on,'Off: the loop dies away and goes silent.'],['input',()=>{cur().input=!cur().input;changed();},()=>cur().input,'Off: nothing new goes in, the loop plays on by itself.'],
  ['retune',()=>node?.port.postMessage({retune:open1}),null,'Move the carrier to a new random pitch.'],['clear',()=>node?.port.postMessage({clear:open1}),null,'Silence this loop.']].forEach(([n,f,on,help],i)=>{button(n,[780+i*58,700,46,28],f,{pic:n,parent:edit,on,help,mid:L(n==='loop'?'on':n)});const t=T(n,780+i*58,730);t.style.cssText+=';width:46px;text-align:center';});
@@ -408,7 +410,7 @@ function look(){
 // ---- MIDI.  The round button switches mapping on: click a control, move a knob or hit a pad.  The names
 // are the plugin's parameter names, so both can read the same mapping file.
 let MAP=[],mapping=false,picked=null,midiIn=null,lastSeen='',lastValue={};
-const goodId=t=>typeof t==='string'&&(/^(mix|gain|feed|cross|character|restless|loops|patch|outputs|mono|bpm|brush|play|record|clearpins|clearloops)$/.test(t)||t==='blipon'||t==='blipown'||t==='blipscale'||BLIP.some(k=>t==='blip'+k)||/^[LR3-8](on|input|note|octave|delay|ring|reverb|comp|overtone|glide|retune|clear)$/.test(t)||(/^pin[1-9][1-9]$/.test(t)&&t[3]!==t[4])||TUNE.some(q=>t==='tune.'+q[0])||/^(sync|midi)$/.test(t));   // the last two only do something in the plugin
+const goodId=t=>typeof t==='string'&&(/^(mix|gain|feed|cross|character|restless|fade|loops|patch|outputs|mono|bpm|brush|play|record|clearpins|clearloops)$/.test(t)||t==='blipon'||t==='blipown'||t==='blipscale'||BLIP.some(k=>t==='blip'+k)||/^[LR3-8](on|input|note|octave|delay|ring|reverb|comp|overtone|glide|retune|clear)$/.test(t)||(/^pin[1-9][1-9]$/.test(t)&&t[3]!==t[4])||TUNE.some(q=>t==='tune.'+q[0])||/^(sync|midi)$/.test(t));   // the last two only do something in the plugin
 function adoptMap(o){
   if(!o||o.type!=='recursive-feedback-midi'||!Array.isArray(o.map))return null;
   const whole=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b,ids=new Set();
@@ -426,7 +428,7 @@ function target(id){
   if(id==='outputs')return set(S,'outputs','pick',0,1);
   if(id==='patch')return ['pick',0,3,()=>S.patch,choosePatch];
   if(id==='brush')return ['pick',1,6,()=>brush,v=>brush=v];
-  if(id==='mono')return set(S,'mono','switch',0,1);
+  if(id==='mono'||id==='fade')return set(S,id,'switch',0,1);
   if(id.startsWith('tune.')){const t=TUNE.find(q=>'tune.'+q[0]===id);return set(S.tune,t[0],'turn',t[2],t[3]);}
   if(id.startsWith('pin')){const a=id[3]-1,b=id[4]-1;return ['pin',0,1,()=>{const [k,v]=pinAt(a,b);return k?v:0;},v=>v<.02?setPin(a,b,0):setPin(a,b,pinAt(a,b)[0]||brush,Math.max(.1,v))];}
   if(id==='blipon')return set(S.blip,'on','switch',0,1);if(id==='blipown')return set(S.blip,'own','pick',0,1);if(id==='blipscale')return set(S.blip,'scale','pick',0,SCALES.length-1);if(id.startsWith('blip'))return set(S.blip,id.slice(4),'turn',0,1);

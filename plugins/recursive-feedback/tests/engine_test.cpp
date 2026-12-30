@@ -201,6 +201,21 @@ static void loops() {
     printf("8 loops, all connected: %.1f %% of one core\n", 5 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()); }
 }
 
+// ------------------------------------------------------------------ a new delay time without a new pitch
+static void fade() {
+  // a 440 Hz tone goes round one loop without ring mod or reverb; the delay time is moved, then the pitch is counted
+  auto go = [](bool fade, bool cross) {
+    auto e = many(2, cross ? 0.8f : 0.f, 0.3f, rfp::RING); e->set.mix = 1; e->set.gain = 0; e->set.feed = 0.8f; e->set.fade = fade;
+    for (auto &s : e->set.side) { s.ring = 0; s.reverb = 0; s.delaySteps = 8; } if (cross) { e->set.matrix[0][1] = e->set.matrix[1][0] = rfp::TIME; e->set.tune.bend = 0.2f; }
+    e->set.gain = 0.35f; double lo = 1e9, hi = 0, jump = 0; std::vector<float> all; float *p[rfp::Engine::kMaxOuts]; std::vector<std::vector<float>> o(rfp::Engine::kMaxOuts, std::vector<float>(64)); std::vector<float> x(64); double ph = 0;
+    for (size_t c = 0; c < o.size(); c++) p[c] = o[c].data();
+    for (int b = 0; b < 44100 * 8 / 64; b++) { if (b > 44100 * 3 / 64 && b % 200 == 0) e->set.side[0].delaySteps = 8 + b / 200 % 5; const float g = cross ? 0.5f + 0.5f * (float)std::sin(b * 0.01) : 1.f; for (auto &v : x) { v = 0.4f * g * (float)std::sin(ph); ph += 6.283185307 * 440 / 44100; } e->process(x.data(), x.data(), p, 64); all.insert(all.end(), o[2].begin(), o[2].end()); }
+    double last = 0; std::vector<double> hz; for (size_t i = 44100 * 3 + 1; i < all.size(); i++) { jump = std::max(jump, (double)std::fabs(all[i] - all[i - 1])); if (all[i - 1] <= 0 && all[i] > 0) { const double at = (double)i - all[i] / (all[i] - all[i - 1]); if (last > 0) hz.push_back(44100 / (at - last)); last = at; } }
+    int off = 0; for (size_t i = 0; i + 8 < hz.size(); i += 8) { double m = 0; for (size_t k = 0; k < 8; k++) m += hz[i + k] / 8; lo = std::min(lo, m); hi = std::max(hi, m); off += std::fabs(m - 440) > 6; } return std::array<double, 4>{lo, hi, 800.0 * off / (double)hz.size(), jump}; };
+  const auto tape = go(false, false), faded = go(true, false), pins = go(true, true), pinsTape = go(false, true);
+  printf("new delay time, 440 Hz goes in: tape %.0f to %.0f Hz, off pitch %.0f %% of the time; fade off pitch %.0f %%, largest step %.3f; with time pins %.0f %% (tape %.0f %%)\n", tape[0], tape[1], tape[2], faded[2], faded[3], pins[2], pinsTape[2]);
+  CHECK(tape[2] > 20, "tape does not bend"); CHECK(faded[2] < 8, "fade bends %g", faded[2]); CHECK(faded[3] < 0.12, "clicks %g", faded[3]); CHECK(pins[2] < 0.5 * pinsTape[2], "time pins bend %g", pins[2]);
+}
 // ------------------------------------------------------------------ restless
 static void restless() {
   auto go = [](float r, double sec, bool pins) {   // a sound for 5 seconds, then nothing: what do the loops make of it?
@@ -290,7 +305,7 @@ static void blippoo() {
 }
 
 int main() {
-  sameAsWingie(); rates(); tempo(); robust(); loops(); restless(); blippoo();
+  sameAsWingie(); rates(); tempo(); robust(); loops(); fade(); restless(); blippoo();
   printf("%d/%d checks passed\n", ok, ok + bad);
   return bad ? 1 : 0;
 }

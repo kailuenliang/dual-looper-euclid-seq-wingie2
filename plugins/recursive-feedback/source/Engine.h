@@ -72,6 +72,7 @@ struct Settings {
   float bpm = 150.f;
   int loops = 2;
   float cross = 0.f, character = 0.3f;
+  bool fade = false;         // a new delay time: false = glides like tape and repitches, true = crossfades
   float restless = 0.f;      // 0 = the loops do as they are told; up: they move on when they settle, and steer each other
   Matrix matrix{};
   Amounts amount{};
@@ -199,7 +200,7 @@ class Engine {
       const SideSettings &v = set.side[s];
       const Mood &m = mood_[s];
       const float want = (float)v.delaySteps * grid * m.stretch, most = (float)L.dl.cap - 64.f;
-      L.gain = gain * m.lift;
+      L.gain = gain * m.lift; L.fade = set.fade;
       L.delay = want < most ? want : most;
       L.semis = (float)v.note + 12.f * (float)v.octave;
       L.stopped = !v.on || s >= loops;
@@ -390,6 +391,7 @@ class Engine {
         m.aim = chance() < 0.3f ? 1.f : 1.f + (kLength[k] - 1.f) * (r < 0.5f ? 0.5f : 1.f);
       }
       const float aim = r > 0.f ? m.aim : 1.f;
+      if (set.fade) m.glide = m.stretch = aim;                  // one crossfade instead of a slide
       m.glide += (aim - m.glide) * (dt / 1.5f); m.stretch += (m.glide - m.stretch) * (dt / 1.5f);   // like a hand on the tape speed
       // a loop that is sinking gets a little more, one that shouts a little less
       const float want = sounding ? w2::clampf(1.f + 1.5f * (0.06f - m.usual), 0.9f, 1.09f) : 1.f;

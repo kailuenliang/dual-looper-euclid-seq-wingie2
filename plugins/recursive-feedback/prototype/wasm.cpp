@@ -36,7 +36,7 @@ EXPORT(rf_apply) void rf_apply() {
   const float *p = g_params; auto &e = g_e->set;
   e.mix = p[0]; e.gain = p[1]; e.feed = p[2]; e.mono = p[3] > 0.5f; e.bpm = p[4]; e.loops = (int)p[5];
   e.cross = p[6]; e.character = p[7]; e.outputs = rfp::STEREO_MIX;       // the loops by themselves are always there too
-  e.tune.push = p[8]; e.tune.drift = p[9]; e.tune.fm = p[10]; e.tune.bend = p[11]; e.tune.feed = p[12]; e.tune.tire = p[13]; e.restless = p[14];
+  e.tune.push = p[8]; e.tune.drift = p[9]; e.tune.fm = p[10]; e.tune.bend = p[11]; e.tune.feed = p[12]; e.tune.tire = p[13]; e.restless = p[14]; e.fade = p[15] > 0.5f;
   p += kShared;
   for (int s = 0; s < kN; s++, p += kSide) {
     auto &d = e.side[s];
